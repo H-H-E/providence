@@ -1,0 +1,33 @@
+Profile base
+Minecraft 1.21.1 (minecraft)
+NeoForge 21.1.269 (neoforge)
+Providence 1.0.0 (providence)
+[18:15:58] [Server thread/INFO] [de.pr.Providence/]: Trails passed • Cobblemon=false • minecraft:honey_bottle + minecraft:water_bucket • REFUGE
+[18:15:58] [Server thread/INFO] [de.pr.Providence/]: Council passed • 4 connected delegates • Create=false • COPPER • Cast the bell
+[18:15:58] [Server thread/INFO] [de.pr.Providence/]: Reconnect passed • emeralds preserved • no second claim
+[18:15:59] [Server thread/INFO] [minecraft/GameTestServer]: All 1 required tests passed :)
+BUILD SUCCESSFUL in 1m
+
+Profile create
+Create 6.0.10 (create)
+Minecraft 1.21.1 (minecraft)
+NeoForge 21.1.269 (neoforge)
+Providence 1.0.0 (providence)
+[18:16:46] [Server thread/INFO] [de.pr.Providence/]: Trails passed • Cobblemon=false • minecraft:honey_bottle + create:fluid_pipe • REFUGE
+[18:16:46] [Server thread/INFO] [de.pr.Providence/]: Council passed • 4 connected delegates • Create=true • KINETIC • Pump water uphill
+[18:16:46] [Server thread/INFO] [de.pr.Providence/]: Reconnect passed • emeralds preserved • no second claim
+[18:16:46] [Server thread/INFO] [minecraft/GameTestServer]: All 1 required tests passed :)
+BUILD SUCCESSFUL in 46s
+
+Profile combo
+Cobblemon 1.8.4+1.21.1 (cobblemon)
+Create 6.0.10 (create)
+Kotlin For Forge 5.14.0 (kotlinforforge)
+Minecraft 1.21.1 (minecraft)
+NeoForge 21.1.269 (neoforge)
+Providence 1.0.0 (providence)
+[18:17:45] [Server thread/INFO] [de.pr.Providence/]: Trails passed • Cobblemon=true • cobblemon:medicinal_leek + create:fluid_pipe • REFUGE
+[18:17:45] [Server thread/INFO] [de.pr.Providence/]: Council passed • 4 connected delegates • Create=true • KINETIC • Pump water uphill
+[18:17:45] [Server thread/INFO] [de.pr.Providence/]: Reconnect passed • emeralds preserved • no second claim
+[18:17:45] [Server thread/INFO] [minecraft/GameTestServer]: All 1 required tests passed :)
+BUILD SUCCESSFUL in 56s

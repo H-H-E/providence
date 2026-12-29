@@ -1,0 +1,12 @@
+Trails • 3 endings × 4 mod configurations • consent, save, helper and payout guards
+#1 Bell metal • One last copper shipment. Rewire the foundry or cast a storm bell?
+Guild • Power the foundry   |   Commons • Cast the bell
+40s left • 0/4 tasks complete • 2 ballots needed.
+Adam • MERCHANT • GUILD • The foundry has one shift of fuel left.
+Sarah • BUILDER • GUILD • The smiths can melt down the old dies if persuaded.
+Layla • MINER • COMMONS • The last storm took the old bell tower and three boats.
+Ziad • SCOUT • COMMONS • The boat crews will back whoever warns the shore.
+Create=true • 160 charters • 80 assignments per player • 6 dilemmas • 69 cargo transfers • 157 sales • 64 unique parties • {Commons=65, Guild=44, Lapsed=3, Truce=48}
+Create=false • 160 charters • 80 assignments per player • 5 dilemmas • 147 cargo transfers • 157 sales • 64 unique parties • {Commons=65, Guild=44, Lapsed=3, Truce=48}
+Loopback Gateway • valid JSON, rejected malicious plan, HTTP 429 • no live calls
+PASS • 10436 checks
