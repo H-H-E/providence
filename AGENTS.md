@@ -21,6 +21,13 @@ Applies to this entire repository. Read the nearest more specific guide as well,
 5. Keep changes small and reversible. For a selective merge, list what to keep and exclude, then inspect the full diff against the current target branch, especially deletions and renames. Port only the agreed pieces. If the target moves, recheck the diff and rerun affected tests. Pause again if new conflicts would change the agreement.
 6. Test the existing behavior alongside the new path. For `story/` changes, follow [the add-on guide](story/README.md) and verify original Providence still works without the add-on. Report what changed, what stayed intact, checks run, gaps and how to roll back your own change without removing others' work.
 
+## Before every commit
+
+1. **Review the operator's conversations with you.** Review the current thread and all accessible earlier conversations with this operator. Search for Providence discussions even in mixed-topic chats and read each relevant exchange in context. Look for opinions, priorities, objections, corrections and reasons across the whole project, even when unrelated to the diff. If history is incomplete, use what is available and say so in the handoff.
+2. **Update [Opinions and directions](docs/OPINIONS-AND-DIRECTIONS.md).** Record who expressed each new or changed view, when, and what it applies to. Paraphrase only what the human actually expressed. Keep a one-run request scoped to that run. Never attribute an agent suggestion to a human without their endorsement.
+3. **Preserve disagreement and history.** Follow the document's format. Merge duplicates, retain other contributors' positions and date changes of mind. A personal preference does not authorize changing shared behavior. Use the consultation process above for conflicts.
+4. **Review what will be published.** Include only project guidance suitable for the repository. Omit transcripts, private chat links, personal details, credentials and unrelated topics. Stage substantive updates in the same commit. If the record is current, leave it unchanged. Repeat this check for amendments and merge commits.
+
 ## Code map
 
 Paths below start at `src/main/java/dev/providence/`.
