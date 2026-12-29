@@ -12,12 +12,14 @@ import dev.providence.story.compat.cobblemon.CobblemonHook;
 import dev.providence.story.network.Payloads;
 import dev.providence.story.npc.NpcManager;
 import dev.providence.story.npc.StoryNpcEntity;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -25,6 +27,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -231,6 +234,35 @@ public final class Providence {
             active.client.sendEvent("player.leave", p.getUUID().toString(), p.getGameProfile().getName(),
                     null, null, List.of(), new JsonObject());
         }
+    }
+
+    @SubscribeEvent public void onAdvancementEarned(AdvancementEvent.AdvancementEarnEvent e) {
+        if (active == null || !(e.getEntity() instanceof ServerPlayer p)) return;
+        var holder = e.getAdvancement();
+        String id = holder.id().toString();
+        String title = "";
+        try {
+            var display = holder.value().display();
+            if (display.isPresent()) title = display.get().getTitle().getString();
+        } catch (RuntimeException ignored) {
+            // Hidden or background advancement: id alone is enough.
+        }
+        JsonObject payload = new JsonObject();
+        payload.addProperty("advancementId", id);
+        if (!title.isBlank()) payload.addProperty("title", title);
+        active.client.sendEvent("core:advancement", p.getUUID().toString(), p.getGameProfile().getName(),
+                active.zones.zoneAt(p), null, List.of(), payload);
+    }
+
+    @SubscribeEvent public void onItemCrafted(PlayerEvent.ItemCraftedEvent e) {
+        if (active == null || !(e.getEntity() instanceof ServerPlayer p)) return;
+        ItemStack crafted = e.getCrafting();
+        if (crafted.isEmpty()) return;
+        JsonObject payload = new JsonObject();
+        payload.addProperty("itemId", BuiltInRegistries.ITEM.getKey(crafted.getItem()).toString());
+        payload.addProperty("count", crafted.getCount());
+        active.client.sendEvent("core:item_crafted", p.getUUID().toString(), p.getGameProfile().getName(),
+                active.zones.zoneAt(p), null, List.of(), payload);
     }
 
     public static void handleNpcInteract(ServerPlayer player, StoryNpcEntity npc) {

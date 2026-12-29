@@ -239,6 +239,8 @@ export class StoryEngine {
       tags: [],
       clues: [],
       badges: [],
+      advancements: [],
+      craftHistory: [],
       updatedAt: Date.now(),
     };
     this.db.upsertPlayer(created);
@@ -637,6 +639,42 @@ export class StoryEngine {
       case "dialogue.close": {
         if (player && event.actorId) {
           this.locks.release(event.actorId, player.playerId);
+        }
+        return;
+      }
+
+      case "core:advancement": {
+        if (player) {
+          const id = typeof event.payload.advancementId === "string" ? event.payload.advancementId.trim() : "";
+          if (id) {
+            const title = typeof event.payload.title === "string" && event.payload.title.trim()
+              ? event.payload.title.trim()
+              : id;
+            const known = player.advancements.find((a) => a.id === id);
+            if (!known) {
+              player.advancements = [...player.advancements, { id, title, at: Date.now() }].slice(-64);
+            } else if (known.title !== title) {
+              known.title = title;
+            }
+            player.updatedAt = Date.now();
+            this.db.upsertPlayer(player);
+          }
+        }
+        return;
+      }
+
+      case "core:item_crafted": {
+        if (player) {
+          const itemId = typeof event.payload.itemId === "string" ? event.payload.itemId.trim() : "";
+          if (itemId) {
+            const count = Math.max(1, Math.min(64, Math.floor(Number(event.payload.count ?? 1)) || 1));
+            const now = Date.now();
+            const prev = player.craftHistory.find((c) => c.itemId === itemId);
+            const rest = player.craftHistory.filter((c) => c.itemId !== itemId);
+            player.craftHistory = [{ itemId, count: (prev?.count ?? 0) + count, lastAt: now }, ...rest].slice(0, 32);
+            player.updatedAt = now;
+            this.db.upsertPlayer(player);
+          }
         }
         return;
       }

@@ -62,6 +62,7 @@ public final class CapabilityDispatcher {
     private static final List<String> CORE_EVENTS = List.of(
             "player.join", "player.leave", "player.enter_zone",
             "player.item_shown", "council.status", "council.join", "council.share", "council.vote",
+            "core:advancement", "core:item_crafted",
             "npc.interact", "dialogue.choice", "dialogue.free_text", "dialogue.close"
     );
 

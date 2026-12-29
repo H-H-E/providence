@@ -170,6 +170,8 @@ export function buildMacroMessages(ctx: MacroPromptContext): { system: string; u
       badges: p.badges,
       party: p.party.map((m) => `${m.species} Lv${m.level}`),
       pokedexCaught: p.pokedexCaught,
+      recentlyCrafted: p.craftHistory.slice(0, 5).map((c) => `${c.itemId} x${c.count}`),
+      advancements: p.advancements.slice(-5).map((a) => a.title),
     })),
     recentChronicle: ctx.chronicle.map((c) => c.summary),
     allowedCapabilities: macroCaps,
@@ -242,6 +244,17 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
   lines.push(
     `Talking to: ${ctx.player.name} (playerId: ${ctx.player.playerId}), at ${zoneName(ctx.pack, ctx.player.zoneId)}, bond: ${bond} (${ctx.relationship}), badges: ${badgesText}, party: ${partyText}, caught: ${ctx.player.pokedexCaught}.`,
   );
+
+  if (ctx.player.craftHistory.length > 0) {
+    lines.push(
+      `Recently crafted: ${ctx.player.craftHistory.slice(0, 5).map((c) => `${c.itemId} x${c.count}`).join(", ")}.`,
+    );
+  }
+  if (ctx.player.advancements.length > 0) {
+    lines.push(
+      `Advancements earned: ${ctx.player.advancements.slice(-5).map((a) => a.title).join(", ")}.`,
+    );
+  }
 
   if (ctx.npcMemory.length > 0) {
     lines.push(`Recent memory with them:\n${ctx.npcMemory.slice(0, 5).map((m) => `- ${m.content}`).join("\n")}`);

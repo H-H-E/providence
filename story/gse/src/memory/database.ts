@@ -16,6 +16,18 @@ export interface WorldRow {
   escalationTiers: Record<string, number>;
 }
 
+export interface PlayerAdvancement {
+  id: string;
+  title: string;
+  at: number;
+}
+
+export interface PlayerCraftEntry {
+  itemId: string;
+  count: number;
+  lastAt: number;
+}
+
 export interface PlayerThreadRow {
   playerId: string;
   name: string;
@@ -26,6 +38,8 @@ export interface PlayerThreadRow {
   tags: string[];
   clues: string[];
   badges: string[];
+  advancements: PlayerAdvancement[];
+  craftHistory: PlayerCraftEntry[];
   updatedAt: number;
 }
 
@@ -118,6 +132,8 @@ export class GseDatabase {
         tags_json TEXT NOT NULL DEFAULT '[]',
         clues_json TEXT NOT NULL DEFAULT '[]',
         badges_json TEXT NOT NULL DEFAULT '[]',
+        advancements_json TEXT NOT NULL DEFAULT '[]',
+        crafts_json TEXT NOT NULL DEFAULT '[]',
         updated_at INTEGER NOT NULL
       );
 
@@ -193,6 +209,21 @@ export class GseDatabase {
         PRIMARY KEY (bucket, key)
       );
     `);
+    this.ensurePlayerColumns();
+  }
+
+  /** Idempotent column migrations for databases created before advancements/craft history existed. */
+  private ensurePlayerColumns(): void {
+    const cols = new Set(
+      (this.db.prepare("PRAGMA table_info(player_threads)").all() as Array<Record<string, unknown>>)
+        .map((r) => String(r.name)),
+    );
+    if (!cols.has("advancements_json")) {
+      this.db.exec("ALTER TABLE player_threads ADD COLUMN advancements_json TEXT NOT NULL DEFAULT '[]'");
+    }
+    if (!cols.has("crafts_json")) {
+      this.db.exec("ALTER TABLE player_threads ADD COLUMN crafts_json TEXT NOT NULL DEFAULT '[]'");
+    }
   }
 
   close(): void {
@@ -292,14 +323,16 @@ export class GseDatabase {
       tags: JSON.parse(String(row.tags_json)),
       clues: JSON.parse(String(row.clues_json)),
       badges: JSON.parse(String(row.badges_json)),
+      advancements: JSON.parse(String(row.advancements_json ?? "[]")),
+      craftHistory: JSON.parse(String(row.crafts_json ?? "[]")),
       updatedAt: Number(row.updated_at),
     };
   }
 
   upsertPlayer(p: PlayerThreadRow): void {
     this.db.prepare(`
-      INSERT INTO player_threads (player_id, name, zone_id, party_json, pokedex_seen, pokedex_caught, tags_json, clues_json, badges_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO player_threads (player_id, name, zone_id, party_json, pokedex_seen, pokedex_caught, tags_json, clues_json, badges_json, advancements_json, crafts_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(player_id) DO UPDATE SET
         name = excluded.name,
         zone_id = excluded.zone_id,
@@ -309,6 +342,8 @@ export class GseDatabase {
         tags_json = excluded.tags_json,
         clues_json = excluded.clues_json,
         badges_json = excluded.badges_json,
+        advancements_json = excluded.advancements_json,
+        crafts_json = excluded.crafts_json,
         updated_at = excluded.updated_at
     `).run(
       p.playerId,
@@ -320,6 +355,8 @@ export class GseDatabase {
       JSON.stringify(p.tags),
       JSON.stringify(p.clues),
       JSON.stringify(p.badges),
+      JSON.stringify(p.advancements ?? []),
+      JSON.stringify(p.craftHistory ?? []),
       p.updatedAt,
     );
   }
@@ -336,6 +373,8 @@ export class GseDatabase {
       tags: JSON.parse(String(row.tags_json)),
       clues: JSON.parse(String(row.clues_json)),
       badges: JSON.parse(String(row.badges_json)),
+      advancements: JSON.parse(String(row.advancements_json ?? "[]")),
+      craftHistory: JSON.parse(String(row.crafts_json ?? "[]")),
       updatedAt: Number(row.updated_at),
     }));
   }
