@@ -1,0 +1,30 @@
+services:
+  gse:
+    build:
+      context: ./gse
+      dockerfile: Dockerfile
+    container_name: providence-gse
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      GSE_HOST: "0.0.0.0"
+      GSE_PORT: "8787"
+      GSE_DB_PATH: "/data/gse.sqlite"
+      GSE_PACK_PATH: "/packs/amber-vale-league"
+      # Optional LLM configuration (defaults to deterministic offline mock when unset):
+      # GSE_MACRO_PROVIDER: "openai"
+      # GSE_MACRO_MODEL: "deepseek/deepseek-v4.1-flash"
+      # GSE_MICRO_PROVIDER: "openai"
+      # GSE_MICRO_MODEL: "deepseek/deepseek-v4.1-flash"
+      # GSE_EMBED_PROVIDER: "mock"
+      # AI_GATEWAY_API_KEY: "${AI_GATEWAY_API_KEY}"
+      # GSE_AUTH_TOKEN: "${GSE_AUTH_TOKEN}"
+    volumes:
+      - ./packs:/packs:ro
+      - gse_data:/data
+    mem_limit: 256m
+    cpus: 1.0
+
+volumes:
+  gse_data:
