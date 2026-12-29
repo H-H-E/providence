@@ -2,29 +2,9 @@ plugins {
     id 'java-library'
     id 'net.neoforged.moddev' version '2.0.152'
 }
-
-version = '2.0.0-gse'
+version = '1.1.0'
 group = 'dev.providence'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
-
-repositories {
-    maven {
-        name = 'Cobblemon'
-        url = 'https://artefacts.cobblemon.com/releases'
-    }
-    exclusiveContent {
-        forRepository {
-            maven {
-                name = 'Modrinth'
-                url = 'https://api.modrinth.com/maven'
-            }
-        }
-        filter {
-            includeGroup 'maven.modrinth'
-        }
-    }
-    mavenCentral()
-}
 
 neoForge {
     version = '21.1.269'
@@ -33,57 +13,62 @@ neoForge {
             server()
             programArgument '--nogui'
         }
-        client {
-            client()
-        }
+        client { client() }
         gameTestServer {
-            type = 'gameTestServer'
-            def cobble = providers.gradleProperty('requireCobblemon').getOrElse('false').toBoolean()
-            def stack = cobble ? 'cobblemon' : 'base'
+            type = "gameTestServer"
+            def stack = providers.gradleProperty('requireCobblemon').getOrElse('false').toBoolean() ? 'combined' :
+                (providers.gradleProperty('requireCreate').getOrElse('false').toBoolean() ? 'create' : 'base')
             gameDirectory = project.file("run-tests/${stack}")
-            systemProperty 'providence.requireCobblemon', cobble.toString()
-            systemProperty 'neoforge.enabledGameTestNamespaces', 'providence'
-            jvmArgument '-Xmx4G'
+            if (project.hasProperty('demoTape')) {
+                if (stack != 'combined') throw new GradleException('Run bash scripts/cobble-test.sh -PdemoTape=FILE')
+                def tape = project.file(project.property('demoTape'))
+                if (!tape.isFile()) throw new GradleException('Missing demo recording')
+                systemProperty 'providence.demoTape', tape.absolutePath
+                def sandbox = project.layout.buildDirectory.dir("demo/server-" + UUID.randomUUID()).get().asFile
+                gameDirectory = sandbox
+                project.tasks.register('prepareReplayMods', Copy) {
+                    from project.file('run-tests/combined/mods')
+                    include 'create-1.21.1-6.0.10.jar', 'cobblemon-1.8.4.jar', 'kotlinforforge-5.14.0.jar'
+                    into new File(sandbox, 'mods')
+                }
+            }
+            systemProperty "providence.requireCreate", providers.gradleProperty("requireCreate").orElse("false").get()
+            systemProperty "providence.requireCobblemon", providers.gradleProperty("requireCobblemon").orElse("false").get()
+            jvmArgument "-Xmx4G"
+            systemProperty "neoforge.enabledGameTestNamespaces", "providence"
         }
     }
-    mods {
-        providence {
-            sourceSet sourceSets.main
-        }
-    }
+    mods { providence { sourceSet sourceSets.main } }
 }
 
-configurations {
-    localRuntime
-    runtimeClasspath.extendsFrom localRuntime
+tasks.register('simulate', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.providence.core.Simulation'
+    enableAssertions = true
+}
+check.dependsOn simulate
+
+tasks.named('jar') {
+    exclude 'dev/providence/CouncilGameTest*.class', 'data/providence/structure/council.nbt'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
 }
 
 dependencies {
-    def cobbleJar = file('run-tests/cobblemon/mods/cobblemon-1.8.4.jar')
-    def kffJar = file('run-tests/cobblemon/mods/kotlinforforge-5.14.0.jar')
-    if (cobbleJar.isFile() && kffJar.isFile()) {
-        def stdlibDir = layout.buildDirectory.dir('tmp/kff-stdlib').get().asFile
-        if (!new File(stdlibDir, 'kotlin-stdlib-2.5.0.jar').isFile()) {
-            copy {
-                from zipTree(kffJar)
-                include 'META-INF/jarjar/kotlin-stdlib-*.jar'
-                eachFile { it.path = it.name }
-                includeEmptyDirs = false
-                into stdlibDir
-            }
-        }
-        compileOnly files(cobbleJar)
-        compileOnly fileTree(stdlibDir) { include '*.jar' }
-    } else {
-        compileOnly 'com.cobblemon:neoforge:1.8.4+1.21.1'
-        compileOnly 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
-    }
-    // Dev-only AI inspection/screenshot bridge (never bundled in release jar)
-    localRuntime 'maven.modrinth:mcpfabric:1.2.0+1.21.1-neoforge'
+    // Minecraft provides Gson at runtime. The standalone simulator needs its own classpath.
+    testImplementation 'com.google.code.gson:gson:2.10.1'
 }
 
-tasks.named('jar') {
-    exclude 'dev/providence/GseGameTest*.class', 'data/providence/structure/council.nbt'
-    preserveFileTimestamps = false
-    reproducibleFileOrder = true
+tasks.register('demo', JavaExec) {
+    group = 'application'
+    description = 'Play six synthetic sessions with a local director, or replay a recorded run.'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.providence.core.Demo'
+    environment.remove('AI_GATEWAY_API_KEY')
+}
+
+if (project.hasProperty('demoTape')) {
+    tasks.named('runGameTestServer') { dependsOn 'prepareReplayMods' }
 }

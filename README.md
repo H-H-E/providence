@@ -1,74 +1,180 @@
-# Providence GSE
+<h1 align="center">
+  <img src="docs/art/providence.png" width="100%" alt="Providence — four travellers compare a map between a midnight orchard and a steam railway">
+</h1>
 
-**A game-agnostic Generative Story Engine (GSE)** running as a lightweight TypeScript (Node 22) sidecar server paired with a thin **NeoForge 1.21.1 (Java 21)** client/server adapter for Minecraft with custom Story NPCs, dialogue/journal UI, semantic zones, and **optional** native **Cobblemon 1.8.4** integration.
+<p align="center">
+  <strong>A multiplayer dungeon master for Minecraft Java</strong><br>
+  A different secret for every player. One decision the whole settlement has to live with.
+</p>
 
-## Architecture
+<p align="center">
+  <a href="https://github.com/H-H-E/providence/raw/refs/heads/main/dist/providence-1.1.0.jar"><strong>Download 1.1.0 ↓</strong></a>
+  &nbsp; · &nbsp; <a href="#play-with-friends">Start playing</a>
+  &nbsp; · &nbsp; <a href="#run-a-local-demo">Run a demo</a>
+  &nbsp; · &nbsp; <a href="docs/SEASON.md">Read the campaign</a>
+</p>
 
-- **`gse/`** — Standalone TypeScript/Node 22 GSE sidecar:
-  - **Four-part Bounds Contract** (`canon`, `capabilities`, `statePolicy`, `convergence`) enforced deterministically by `BoundsGuard` before any mutation or world command reaches the game.
-  - **3-layer SQLite Memory + Lightweight Hybrid RAG** using Node 22's built-in `node:sqlite` + FTS5 BM25 + optional Float32 vector cosine similarity via Reciprocal Rank Fusion (zero external DB).
-  - **Two-tier Agent Architecture**: Macro Director for pacing/escalation/forced-beat nudging + pooled concurrent Fast NPC Responders with strict per-NPC single-interaction locks and overhearing propagation.
-  - **Provider-agnostic LLM config** (`mock | openai | anthropic | gemini`) with independent slots for `macro`, `micro`, and `embedding`, plus a deterministic offline `MockDirector`.
-  - **Versioned `v1` WebSocket protocol** with MCP-style adapter capability discovery (`core:*` + optional `cobblemon:*`).
-  - **Standalone Story Pack Validator, Plot Graph (ASCII/Mermaid), Map Toolset, & Simulator CLI** (`gse pack init|validate|graph|simulate`, `gse map validate|export-datapack|apply|inspect`).
-- **`packs/amber-vale-league/`** — Flagship 3-Gym Cobblemon Story Pack (*The Rift of Amber Vale*): 8 semantic zones, 7 zone-assigned NPCs (including shopkeeper Clerk Tessa), `map.yaml` (safe zones, route/quarry Cobblemon spawn rules, datapack spawn pools), `shops.yaml` (progression-unlocked server & NPC shops), and 9 plot nodes through Gym 3.
-- **`skills/story-author/SKILL.md`** — Authoring skill spec for interviewing authors and generating validated Story Packs (including `map.yaml` and `shops.yaml`).
-- **`src/main/java/dev/providence/`** — Thin NeoForge 1.21.1 adapter (zero hard dependency on Cobblemon, CobbleDollars, Xaero's Minimap, or Xaero's World Map):
-  - `npc/StoryNpcEntity.java` — Custom protected humanoid NPC with deterministic `anchored`, `patrol` (custom waypoints), and `wandering` zone AI, plus optional shopkeeper mode (`direct` or `dialogue_and_shop`).
-  - `bridge/` — Async Java 21 WebSocket client, deterministic `ZoneManager` (sphere & box zones), `MapSettingsManager`, and `CapabilityDispatcher` (including live NPC/zone objective coordinate resolution & `core:waypoint_clear`).
-  - `econ/` & `compat/cobbledollars/` — `EconomyProvider` supporting `auto | cobbledollars | builtin` (`CobbleDollarsEconomy` uses reflection only; `BuiltinEconomy` persists in `WorldStateData`).
-  - `shop/` — Server-authoritative `ShopManager` supporting NPC shopkeepers, stock limits, discounts, Buy/Sell, and progression unlocks.
-  - `client/` — Strictly `Dist.CLIENT` `StoryNpcRenderer` (4 bundled 64x64 skins), `DialogueScreen` (choices + free-text + shop button), `JournalScreen` (`J` keybind), `ShopScreen` (`B` keybind server shop + NPC shops with item icons/tooltips), `ObjectiveHudOverlay` (`O` keybind "What's Next" HUD with live distance & compass arrow), and reflection-only `client/compat/xaero/XaeroWaypointBridge` (writes exclusively to Xaero's `providence:objectives` custom waypoint namespace).
-  - `compat/cobblemon/` — Optional native Cobblemon 1.8.4 bridge (`CobblemonHook` reflection guard + `CobblemonBridge` subscribing to `CobblemonEvents`, enforcing live `SpawningInfluence` rules, and running scaled trainer battles via `AIBattleActor` + `BattleRegistry`).
-- **`docker-compose.yml` & `gse/Dockerfile`** — Low-memory (`256m`) non-root sidecar container.
+<p align="center">
+  <code>Minecraft 1.21.1</code> &nbsp; <code>NeoForge 21.1</code> &nbsp; <code>Java 21</code> &nbsp; <code>2–4 delegates per council</code>
+</p>
 
-## Quickstart
+## The last train leaves tonight
 
-### 1. Run & verify the GSE sidecar locally
+There’s room for one more carriage before winter. The foundry needs machine tools. Families are still waiting on the platform. Everyone sees the same choice in chat. Then the private messages arrive.
+
+| Noura · Merchant | Tarek · Scout |
+| :--- | :--- |
+| The brass tag on your orchard crate matches a railway axle. Your ledger could free up the carriage. | A rusted pipe runs beneath the tracks. Only the merchant’s tag can tell you where it goes. |
+| **Your patron wants the families home.** | **Your patron wants the tools shipped.** |
+
+Noura hands Tarek three iron ingots. He votes against his patron. The families come home **3–1**. One passenger brings back a copper bell clapper that turns out to be part of a pump.
+
+That happened in [a six-session simulation with DeepSeek Flash](docs/SEASON.md). You can replay every vote, swap in your own director, or let your friends make a mess of the railway themselves.
+
+## Play with friends
+
+**Install** · Back up your world and stop the server. Use Java 21, Minecraft 1.21.1 and NeoForge 21.1.269. Put [providence-1.1.0.jar](dist/providence-1.1.0.jar) in `mods/` and start the server. Keep client and server modpacks in sync. [Verify the download](dist/SHA256SUMS).
+
+**Choose a director** · Built-in stories work on a fresh install with no API key. Configure a model before startup if you want it to write the dispatches and private clues.
+
+| Director | Server setup |
+| :--- | :--- |
+| **Built-in** | Leave the model and Gateway variables unset. |
+| **Local model** | Set `PROVIDENCE_LOCAL_MODEL` and optionally `PROVIDENCE_LOCAL_PORT`. [Connect your server →](docs/LOCAL-DEMO.md#use-it-in-minecraft) |
+| **[DeepSeek V4.1 Flash](https://vercel.com/ai-gateway/models/deepseek/deepseek-v4.1-flash)** | Set `AI_GATEWAY_API_KEY` in the server environment. Calls use Vercel AI Gateway and may incur charges. |
+
+**Open a council** · Have two or more players enter `/pv join`. An operator can use `/pv admin start` right away. Otherwise the first council opens after 120 active seconds.
+
+1. **Read your brief.** Use `/pv journal` for your patron, clue and task. Decide what to tell the others.
+2. **Earn a vote.** Complete your task or put the requested supplies in your hand and use `/pv deliver <player>` near another delegate.
+3. **Pick a side.** Use the clickable chat buttons, `/pv vote guild` or `/pv vote commons`. You can change your mind until the council closes.
+4. **See what changed.** Check `/pv history`, collect emeralds with `/pv claim` and look for a new village order with `/pv market`.
+
+## Two letters, one postmark
+
+<img src="docs/art/field-notes.png" width="100%" alt="A sliced berry with three copper rings and a notched railway axle flank a map of the orchard and the line">
+
+| The Silent Orchard | The Empty Train |
+| :--- | :--- |
+| *Every third tree flowers at midnight. The beekeeper swears she hears an engine underground.* | *The 00:03 arrives without a driver. In the third carriage, the floorboards are warm and smell of fruit.* |
+| `/pv trail orchard` | `/pv trail rail` |
+| Inspect sweet berries, or an Oran Berry with **Cobblemon**. | Inspect a rail, or a shaft with **Create**. |
+
+Hold the sample and enter `/pv inspect`. Find someone on the other trail, stand within six blocks and both use `/pv link <player>` within a minute. After the next successful council, check `/pv trail` for what to bring to the campfire.
+
+<details>
+<summary><strong>Optional mods and the three endings</strong> · spoilers</summary>
+
+Both trails work in the base mod. The optional integrations change which items you use.
+
+| Tested combination | What it adds |
+| :--- | :--- |
+| [Create 6.0.10](https://modrinth.com/mod/create) | Engineering tasks, the canal charter, shafts, fluid pipes and cogwheels |
+| [Cobblemon 1.8.4](https://modrinth.com/mod/cobblemon) with [Kotlin for Forge 5.14.0](https://modrinth.com/mod/kotlin-for-forge) | Oran Berries, medicinal leeks and red apricorns as evidence and tools |
+
+The Guild can turn the empty carriage into a travelling nursery. The Commons can restore water to a field hospital. A truce gives both plans a chance. Investigators who finish earn an extra emerald on future village orders.
+
+[Read the complete investigation guide →](docs/TRAILS.md)
+
+</details>
+
+## Run a local demo
+
+With a JDK 21 checkout, replay the recorded campaign in the terminal. This checks all six outcomes, the four players’ earnings and every pair’s trust score. It needs no model, Minecraft client or Gateway key.
+
 ```sh
-cd gse
-pnpm install
-pnpm run typecheck
-pnpm test
-pnpm run build
-node dist/cli.js pack validate ../packs/amber-vale-league
-node dist/cli.js pack graph ../packs/amber-vale-league
-node dist/cli.js pack simulate ../packs/amber-vale-league
-node dist/cli.js map validate ../packs/amber-vale-league
-node dist/cli.js map export-datapack ../packs/amber-vale-league --out /tmp/amber-vale-dp
-node dist/cli.js map apply ../packs/amber-vale-league --world /path/to/world --dry-run
-node dist/cli.js map inspect /path/to/world
-node dist/cli.js serve --pack ../packs/amber-vale-league --port 8787 --db ./data/gse.sqlite
+./gradlew demo --args="--replay examples/third-carriage.json"
 ```
 
-### 2. Run via Docker Compose
+**Want to DM it yourself?** Replace the example Python program with your own agent, or point the demo at a local OpenAI-compatible model. Fresh runs write the GM journal and replay to `build/demo/`.
+
 ```sh
-docker compose up --build
+# Give a local program one council at a time
+./gradlew demo --args="--agent python3 scripts/example_agent.py"
+
+# Or use a model already running on this machine
+PROVIDENCE_LOCAL_MODEL=qwen3:8b PROVIDENCE_LOCAL_PORT=11434 ./gradlew demo
+
+# Replay the latest successful run on a headless server with Create and Cobblemon
+bash scripts/cobble-test.sh -PdemoTape=build/demo/plans.json
 ```
-Configure LLM keys (optional — defaults to offline deterministic `mock`) via `GSE_MACRO_PROVIDER`, `GSE_MICRO_PROVIDER`, `GSE_MACRO_MODEL`, `GSE_MICRO_MODEL`, and `AI_GATEWAY_API_KEY` (or provider-specific keys).
 
-NPC responders propose actions immediately when appropriate. The macro model reviews each intent, then the deterministic bounds guard checks approved actions; rejections are fed back to the responder before dialogue is shown. If director review fails, actions are rejected. With the mock director, review defers to the bounds guard. Dialogue polishing is off by default for faster responses; set `GSE_MICRO_REFINE=true` to enable it for turns without actions.
+[Agent protocol and setup](docs/LOCAL-DEMO.md) &nbsp; · &nbsp; [Example agent](scripts/example_agent.py) &nbsp; · &nbsp; [Recorded season](examples/third-carriage.json)
 
-### 3. Build & test the NeoForge 1.21.1 mod
-Requires Java 21 on `JAVA_HOME`:
+## Field manual
+
+<details>
+<summary><strong>Commands</strong> · players and operators</summary>
+
+| Command | What it does |
+| :--- | :--- |
+| `/pv join` · `/pv leave` | Opt in or stop tracking. Leaving withdraws your active assignment. Stored progress and credits remain. |
+| `/pv journal` | Read the charter, private brief, task and ballot. |
+| `/pv trail` · `/pv trail orchard` · `/pv trail rail` | Read your letter or choose a trail. Changing trails clears unfinished evidence. |
+| `/pv inspect` | Check the item in your main hand and keep it. |
+| `/pv link <player>` · `/pv unlink` | Invite or accept a meeting, or clear open invitations. |
+| `/pv deliver <player>` | Hand over the exact cargo within six blocks. Both players need survival or adventure mode. The recipient needs an empty slot. |
+| `/pv vote guild` · `/pv vote commons` | Cast or change a vote after contributing. |
+| `/pv market` · `/pv sell` | Check the order. Sell plain goods once per order near an adult villager or wandering trader. The sale consumes the goods. |
+| `/pv claim` | Collect earned emeralds in an empty inventory slot. |
+| `/pv profile` · `/pv history` | See earnings, activity and the last six outcomes. |
+| `/pv admin status` | Check the configured director, last source, pending request, daily budget and world pressure. |
+| `/pv admin start` · `pause` · `resume` · `cancel` | Operators with permission level 2 can skip the intermission, pause time, resume or cancel without rewards. |
+
+</details>
+
+<details>
+<summary><strong>Votes, trust and the village economy</strong></summary>
+
+- The server prioritizes delegates with fewer previous assignments. Mining, building, farming, machinery, travel, trading and combat affect specialties. Older activity counts decay.
+- A full vote resolves on the next one-second update. Otherwise the deadline decides it. A tie is a truce. A missed quorum raises pressure and leaves orders unfilled.
+- Each voter in a successful council earns two emeralds, plus one if their patron wins. Online participants get three minutes of Haste for the Guild, Speed for the Commons or Night Vision for a truce.
+- Deliveries, shared successes and voting records affect trust. At 3 trust, an ally on the same council reduces your assignment by one action. Pressure increases it.
+- Unfilled demand raises future prices. Sales reduce shortages. The overworld ledger at `data/providence.dat` keeps 128 outcomes, assignments, player progress, relationships, credits and the daily counter.
+
+</details>
+
+<details>
+<summary><strong>Server settings and privacy</strong></summary>
+
+Edit `config/providence.properties` after first startup and restart. The clock stops while paused or when no enrolled, non-spectating players are online.
+
+| Setting | Default | Effect |
+| :--- | ---: | :--- |
+| `duration` | 1200 | Active seconds per charter, from 60 to 86400 |
+| `cooldown` | 600 | Seconds between councils and duration of market orders, from 60 to 86400 |
+| `dailyCalls` | 48 | Requests per UTC day per world, including failures. Set to 0 to disable model calls. |
+| `fallback` | true | Issue built-in stories on missing credentials, quota, invalid output or failure. Set to false to delay the next attempt instead. |
+
+The server allows one pending request. The outer timeout is 35 seconds for the Gateway and 125 seconds for local HTTP. The limit counts calls. Configure spending limits separately at the Gateway. Keep credentials out of Git, client packs, command history and server properties.
+
+**What leaves the server** · The model receives rotating aliases, activity counts, trust, eligible choices, faction balance, shortages, investigation milestones and five recent public outcomes. Names, UUIDs, coordinates, private briefs and raw chat stay out of the request. The synthetic demo adds simulated handoffs and votes. Administrators with save access can read private state.
+
+**What the model controls** · It proposes a permitted dilemma, a public dispatch and each player’s activity, patron and clue. The server validates the plan and owns the inventory, rewards and outcome. Fiction can be wrong. Follow the journal for actual requirements. Providence uses chat and existing items. The artwork illustrates the story setting. The mod does not generate railways, orchards or NPC towns.
+
+</details>
+
+<details>
+<summary><strong>Build, verify and contribute</strong></summary>
+
 ```sh
 ./gradlew build
-./gradlew runGameTestServer          # Base NeoForge (no Cobblemon)
-bash scripts/cobble-test.sh          # With verified Cobblemon 1.8.4 + Kotlin for Forge 5.14.0
+./gradlew runGameTestServer
+bash scripts/create-test.sh
+bash scripts/cobble-test.sh
 ```
-Or run everything with `bash scripts/verify.sh`.
 
-## In-Game Commands & Keybinds
-- **`J`** / `/pv journal` — Sync and view the Story Journal.
-- **`O`** — Toggle the top-right "What's Next" Objective HUD (automatically shifts below Xaero's Minimap when installed).
-- **`B`** / `/pv shop [shopId]` — Open the server shop (or specified shop) GUI.
-- `/pv waypoint` | `/pv waypoint clear` — Show active objective/custom waypoint coordinates and distance, or clear a custom waypoint.
-- `/pv balance` | `/pv pay <player> <amount>` — Check balance or pay another player (Built-in or CobbleDollars).
-- `/pv status` (alias `/gse`) — Show sidecar connection, active story, economy provider, capabilities, zones, and NPCs.
-- `/pv talk <actorId> <message>` / `/pv choose <actorId> <choiceId>` — Chat fallback for NPC interaction.
-- `/pv admin econ give|take|set <player> <amount>` — Manage player balances.
-- `/pv admin map status|reload|export` — Inspect, reload, or export `providence-map.json`.
-- `/pv admin zone define <id> <radius>` | `box <id> <x1> <y1> <z1> <x2> <y2> <z2>` | `list` | `remove <id>` — Manage sphere/box zone overrides.
-- `/pv admin reconnect` — Trigger immediate sidecar reconnect.
+Run the full matrix with `bash scripts/verify.sh`. Each profile has a separate test directory. The helpers verify downloads against pinned SHA-512 digests. The jar lands in `build/libs/`. The optional `./gradlew simulate --args=--live` sends one billable Gateway request with a server-side key and local variables unset.
 
-Config file: `config/providence-gse.properties` (`enabled`, `gseUrl`, `authToken`, `defaultOverhearRadius`, `reconnectSeconds`, `economyProvider`, `currencyName`, `currencySymbol`, `startingBalance`, `serverShopId`).
+**Design credits** · [Chronicle](https://github.com/Blunthorn-Modding/Chronicles) informed the finite event catalog. [Game Master Claude](https://github.com/Sstobo/Claude-Code-DND-Harness) informed deadlines and persistence. [StoryMC](https://github.com/canefe/StoryMC) illustrates the separation between narrative and game execution. Providence implements its own rules.
+
+</details>
+
+---
+
+<p align="center">
+  <a href="docs/TESTING.md">Test evidence</a> &nbsp; · &nbsp;
+  <a href="CONTRIBUTING.md">Contributing</a> &nbsp; · &nbsp;
+  <a href="AGENTS.md">Agent guide</a> &nbsp; · &nbsp;
+  <a href="https://github.com/H-H-E/providence/issues">Report an issue</a>
+</p>

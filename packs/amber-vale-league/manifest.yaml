@@ -1,9 +1,0 @@
-id: amber_vale_league
-version: 1.0.0
-title: "The Rift of Amber Vale"
-description: "A 3-Gym vertical slice following the classic Pokémon league journey while magnetic anomalies stir beneath Amber Vale."
-progressionMode: hybrid
-entryNodeId: intro_lab
-recommendedCapabilities:
-  - "core:*"
-  - "cobblemon:*"

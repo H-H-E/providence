@@ -4,11 +4,11 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="providence"
-version="2.0.0-gse"
-displayName="Providence GSE"
-authors="H-H-E, John Software"
+version="1.1.0"
+displayName="Providence"
+authors="H-H-E"
 displayURL="https://github.com/H-H-E/providence"
-description='''Thin NeoForge 1.21.1 client/server adapter for the Providence Generative Story Engine (GSE) with custom Story NPCs, dialogue UI, semantic zones, and optional native Cobblemon integration.'''
+description='''A multiplayer story director for living settlements, contested resources and private deals.'''
 
 [[dependencies.providence]]
 modId="minecraft"
@@ -25,29 +25,15 @@ ordering="NONE"
 side="BOTH"
 
 [[dependencies.providence]]
+modId="create"
+type="optional"
+versionRange="[6.0,7)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.providence]]
 modId="cobblemon"
 type="optional"
 versionRange="[1.6,2)"
 ordering="AFTER"
 side="BOTH"
-
-[[dependencies.providence]]
-modId="cobbledollars"
-type="optional"
-versionRange="[2.0,3)"
-ordering="AFTER"
-side="BOTH"
-
-[[dependencies.providence]]
-modId="xaerominimap"
-type="optional"
-versionRange="[24,)"
-ordering="AFTER"
-side="CLIENT"
-
-[[dependencies.providence]]
-modId="xaeroworldmap"
-type="optional"
-versionRange="[1.38,)"
-ordering="AFTER"
-side="CLIENT"
