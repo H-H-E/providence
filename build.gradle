@@ -16,7 +16,12 @@ neoForge {
         client { client() }
         gameTestServer {
             type = "gameTestServer"
+            def stack = providers.gradleProperty('requireCobblemon').getOrElse('false').toBoolean() ? 'combined' :
+                (providers.gradleProperty('requireCreate').getOrElse('false').toBoolean() ? 'create' : 'base')
+            gameDirectory = project.file("run-tests/${stack}")
             systemProperty "providence.requireCreate", providers.gradleProperty("requireCreate").orElse("false").get()
+            systemProperty "providence.requireCobblemon", providers.gradleProperty("requireCobblemon").orElse("false").get()
+            jvmArgument "-Xmx4G"
             systemProperty "neoforge.enabledGameTestNamespaces", "providence"
         }
     }
@@ -35,4 +40,9 @@ tasks.named('jar') {
     exclude 'dev/providence/CouncilGameTest*.class', 'data/providence/structure/council.nbt'
     preserveFileTimestamps = false
     reproducibleFileOrder = true
+}
+
+dependencies {
+    // Minecraft provides Gson at runtime. The standalone simulator needs its own classpath.
+    testImplementation 'com.google.code.gson:gson:2.10.1'
 }

@@ -48,9 +48,11 @@ public final class Simulation {
         var rng = new Random(1701);
         Map<String,Integer> stats = new TreeMap<>();
         Set<Story> stories = EnumSet.noneOf(Story.class);
-        int deliveries = 0;
+        int deliveries = 0, sales = 0;
+        Set<List<UUID>> parties = new HashSet<>();
         for (int n=0;n<160;n++) {
             var c = w.cast(w.people.keySet(),create).orElseThrow();
+            parties.add(c.ids().stream().sorted().toList());
             Plan plan = Director.local(c.frame());
             check(create || plan.story()!=Story.KINETIC,"Create gate");
             check(w.history.stream().skip(Math.max(0,w.history.size()-2)).noneMatch(e -> e.story()==plan.story()),"repeat");
@@ -88,13 +90,71 @@ public final class Simulation {
             check(result!=null,"stuck");
             String outcome = result.outcome();
             stats.merge(outcome.equals(plan.story().guild)?"Guild":outcome.equals(plan.story().commons)?"Commons":outcome,1,Integer::sum);
+            if (!outcome.equals("Lapsed")) {
+                var seller = bots.get(1).id();
+                int before = w.profile(seller).credits;
+                check(w.market!=null && w.market.price()>=2 && w.market.price()<=6,"market bounds");
+                check(!w.sell(seller,"minecraft:dirt",64),"wrong cargo");
+                check(w.sell(seller,plan.story().cargo,plan.story().amount),"market trade");
+                check(w.profile(seller).credits==before+w.market.price(),"trade credits");
+                check(!w.sell(seller,plan.story().cargo,64),"duplicate market trade");
+                sales++;
+            }
             for (int k=0;k<10;k++) w.tick(10);
+            check(w.market==null,"market expired");
             for (var bot:bots) w.observe(bot.id(),bot.skill());
         }
         check(w.people.values().stream().allMatch(p -> p.spotlights==80),"starvation");
         check(w.history.size()==128,"history bound");
+        check(parties.size()>25,"fixed cliques");
         check(stories.size()==(create?6:5),"scenario coverage " + stories);
-        System.out.println("Create="+create+" • 160 charters • 80 assignments per player • "+stories.size()+" dilemmas • "+deliveries+" cargo transfers • "+stats);
+        System.out.println("Create="+create+" • 160 charters • 80 assignments per player • "+stories.size()+" dilemmas • "+deliveries+" cargo transfers • "+sales+" sales • "+parties.size()+" unique parties • "+stats);
+    }
+
+    static void investigations() {
+        for (boolean create : List.of(false,true)) for (boolean cobble : List.of(false,true))
+            for (Trails.Ending ending : Trails.Ending.values()) {
+                Trails.Kit kit = new Trails.Kit(cobble,create);
+                Campaign w = setup(3);
+                UUID a=bots.get(0).id(), b=bots.get(1).id(), backup=bots.get(2).id();
+                Trails t=w.trails;
+                check(t.choose(a,Trails.Path.ORCHARD) && t.choose(b,Trails.Path.RAIL),"paths");
+                check(!t.inspect(a,"minecraft:air",kit),"invalid sample");
+                check(t.inspect(a,kit.sample(Trails.Path.ORCHARD),kit),"orchard");
+                check(!t.compatible(a,b),"premature link");
+                check(t.inspect(b,kit.sample(Trails.Path.RAIL),kit),"rail");
+                check(t.link(a,b,"","",false,kit,w)!=null,"first link");
+                String left=kit.tool(Trails.Path.ORCHARD,ending), right=kit.tool(Trails.Path.RAIL,ending);
+                check(t.link(a,b,left,right,true,kit,w)==null,"skipped council");
+                Casting c=w.cast(List.of(a,b),create).orElseThrow();
+                w.start(c,Director.local(c.frame()),"local",5);
+                for (UUID id : List.of(a,b)) {
+                    Part part=w.part(id);
+                    for (int j=0;j<part.required;j++) w.observe(id,part.brief.task());
+                    w.vote(id,switch(ending) {
+                        case FREIGHT -> Side.GUILD;
+                        case REFUGE -> Side.COMMONS;
+                        case BOTH -> id.equals(a) ? Side.GUILD : Side.COMMONS;
+                    });
+                }
+                w.tick(30);
+                w=gson.fromJson(gson.toJson(w),Campaign.class);
+                t=w.trails;
+                check(w.decision==ending && t.view(a,kit,w).contains(left),"branch after reload");
+                check(t.link(a,b,left,right,false,kit,w)==null,"missing fire");
+                check(t.link(a,b,left,left,true,kit,w)==null,"missing second tool");
+                check(t.link(a,b,left,right,true,kit,w)!=null,"joint finale");
+                int credits=w.profile(a).credits;
+                check(t.link(a,b,left,right,true,kit,w)==null && w.profile(a).credits==credits,"duplicate payout");
+                check(!t.choose(a,Trails.Path.RAIL),"reset finished");
+                check(w.sell(a,w.market.goods().cargo,64) && w.profile(a).credits==credits+w.market.price()+1,"village bonus");
+                t.choose(backup,Trails.Path.RAIL);
+                t.inspect(backup,kit.sample(Trails.Path.RAIL),kit);
+                check(t.link(a,backup,"","",false,kit,w)!=null,"helper");
+                w.leave(a);
+                check(t.link(a,backup,left,right,true,kit,w)==null,"leaver");
+            }
+        System.out.println("Trails • 3 endings × 4 mod configurations • consent, save, helper and payout guards");
     }
 
     static void edgeCases() {
@@ -175,6 +235,7 @@ public final class Simulation {
     public static void main(String[] args) throws Exception {
         if (Arrays.asList(args).contains("--live")) { gateway(true); return; }
         edgeCases();
+        investigations();
         season(true);
         season(false);
         gateway(false);

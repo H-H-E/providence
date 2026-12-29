@@ -16,6 +16,7 @@ Paths below start at `src/main/java/dev/providence/`.
 | File | Responsibility |
 | --- | --- |
 | core/Campaign.java | Authoritative rules, clock, votes, typed plans, history, trust and eligibility |
+| core/Trails.java | Personal investigation paths, shared meetings, market perks and optional item mappings |
 | core/Director.java | Pseudonymous request, Vercel client, strict action vocabulary, local story bank |
 | Providence.java | NeoForge lifecycle, server signals, cast validation, budget, async completion, messages and effects |
 | Commands.java | Brigadier permissions, proximity and inventory transactions |
@@ -37,7 +38,7 @@ The reproducible season runner lives under `src/test/java/dev/providence/core/`.
 ## Before handing off
 
 - Run `./gradlew build` for compilation, packaging and simulation. Use `./gradlew simulate` for iteration.
-- For Minecraft-facing changes run `./gradlew runGameTestServer` in a clean run directory, then `bash scripts/create-test.sh`. Verify the test actually ran. A server that launches with zero tests proves very little.
+- For Minecraft-facing changes run `./gradlew runGameTestServer` in a clean run directory, then `bash scripts/create-test.sh` and `bash scripts/cobble-test.sh`. Check the isolated run-tests profiles. Verify the test actually ran. A server that launches with zero tests proves very little.
 - Never read or commit credential files. Default tests use loopback HTTP. Only run a paid live test when authorized and configured. Keep the normal build independent of a key.
 - Add regression tests for the failure mode you fixed. Clearly separate simulation, mock HTTP, real Gateway, headless GameTest and human playtesting in reports.
-- Update docs and test evidence for changed behaviour. Run `git diff --check`. Do not commit build caches, worlds, other mods or raw server logs. If asked to push, verify the resulting remote branch and give the commit link.
+- Update docs and test evidence for changed behaviour. Run `git diff --check`. The versioned dist jar and its checksum are intentional release files. Refresh both together for a requested binary delivery. Do not commit build caches, worlds, other mods or raw server logs. If asked to push, verify the resulting remote branch and give the commit link.

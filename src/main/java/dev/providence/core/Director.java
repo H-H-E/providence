@@ -30,7 +30,8 @@ public final class Director implements AutoCloseable {
         Choose each player's specialty where possible. Both GUILD and COMMONS must have a patron.
         Give every player a DIFFERENT private clue, temptation or bargaining chip grounded in the dilemma.
         Make them want to talk. Use relationship scores, faction balance, pressure and the last decision.
-        Positive guildLead means the Guild leads. Do not imply real player misconduct or invent game mechanics.
+        When field notes match, hint at the buried pump linking the orchard and the railway.
+        Reference settled investigation decisions as local history. Positive guildLead means the Guild leads. High shortages indicate unmet local demand. Do not imply real player misconduct or invent game mechanics.
         No usernames, aliases in prose, URLs, commands, formatting codes, rewards, or coordinates.
         One plain English sentence each, 8 to 160 characters. Hook is public. Secrets are private.
         """;
@@ -98,15 +99,17 @@ public final class Director implements AutoCloseable {
     }
 
     public static Plan local(Frame f) {
-        Story s = f.eligible().stream().filter(t -> switch (t) {
+        var fresh = f.eligible().stream().filter(t -> f.history().stream().noneMatch(h -> h.contains(" " + t.title + " •"))).toList();
+        var options = fresh.isEmpty() ? f.eligible() : fresh;
+        Story s = options.stream().filter(t -> switch (t) {
             case KINETIC -> has(f,Skill.ENGINEER);
             case COPPER -> has(f,Skill.MINER);
             case HARVEST -> has(f,Skill.FARMER);
             case RAIL -> has(f,Skill.BUILDER);
             case LIGHT -> has(f,Skill.SCOUT) || has(f,Skill.GUARD);
             case ARCHIVE -> has(f,Skill.MERCHANT);
-        }).findFirst().orElse(f.eligible().getFirst());
-        if (f.eligible().contains(Story.KINETIC) && has(f,Skill.ENGINEER)) s = Story.KINETIC;
+        }).findFirst().orElse(options.getFirst());
+        if (options.contains(Story.KINETIC) && has(f,Skill.ENGINEER)) s = Story.KINETIC;
         String[] notes = switch(s) {
             case COPPER -> new String[]{"The foundry has one shift of fuel left.", "The last storm took the old bell tower and three boats.",
                     "The smiths can melt down the old dies if persuaded.", "The boat crews will back whoever warns the shore."};

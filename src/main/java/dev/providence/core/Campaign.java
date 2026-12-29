@@ -38,8 +38,8 @@ public final class Campaign {
     public static final class Profile {
         public boolean enrolled;
         public Map<Skill,Integer> scores = new EnumMap<>(Skill.class);
-        public int spotlights, wins, credits;
-        public long last;
+        public int spotlights, wins, credits, soldAt;
+
         public int lastX, lastZ;
         public String dimension = "";
         public String receipt = "";
@@ -56,7 +56,7 @@ public final class Campaign {
 
     public record Actor(String alias, Skill specialty, Map<Skill,Integer> actions, int previousParts) {}
     public record Frame(List<Actor> cast, Map<String,Integer> trust, List<Story> eligible,
-                        int guildLead, int pressure, List<String> history, boolean create) {}
+                        int guildLead, int pressure, Map<Story,Integer> shortages, List<String> history, String investigation, boolean create) {}
     public record Brief(Skill task, Side patron, String secret) {}
     public record Plan(Story story, String hook, Map<String,Brief> briefs) {}
     public record Casting(List<UUID> ids, Frame frame) {}
@@ -84,7 +84,14 @@ public final class Campaign {
         }
     }
 
+    public record Market(int number, Story goods, int price, long closes) {}
+
+    public Market market;
+    public Map<Story,Integer> shortages = new EnumMap<>(Story.class);
     public int schema = 1;
+    public Trails trails = new Trails();
+    public int lastCouncil;
+    public Trails.Ending decision;
     public Map<UUID,Profile> people = new LinkedHashMap<>();
     public Map<String,Bond> relations = new HashMap<>();
     public List<Ending> history = new ArrayList<>();
@@ -150,9 +157,11 @@ public final class Campaign {
     /** Fairness takes precedence over the DM's preferences. Never send names, UUIDs, coordinates or chat. */
     public Optional<Casting> cast(Collection<UUID> online, boolean create) {
         if (paused || active != null) return Optional.empty();
-        List<UUID> ids = online.stream().distinct().filter(this::enrolled)
-                .sorted(Comparator.comparingInt((UUID i) -> profile(i).spotlights)
-                        .thenComparingLong(i -> profile(i).last).thenComparing(i -> i)).limit(4).toList();
+        var pool = new ArrayList<>(online.stream().distinct().filter(this::enrolled).sorted().toList());
+        // Keep equal opportunity while avoiding two fixed parties on an eight-person server.
+        Collections.shuffle(pool,new Random(0x51a7eL + serial * 65537L));
+        pool.sort(Comparator.comparingInt(i -> profile(i).spotlights));
+        List<UUID> ids = List.copyOf(pool.subList(0,Math.min(4,pool.size())));
         if (ids.size() < 2) return Optional.empty();
         var actors = new ArrayList<Actor>();
         var graph = new TreeMap<String,Integer>();
@@ -166,12 +175,11 @@ public final class Campaign {
         }
         var allowed = EnumSet.allOf(Story.class);
         if (!create) allowed.remove(Story.KINETIC);
-        // Keep an entire rotation fresh, even when one specialty dominates the roster.
-        int window = allowed.size()-1;
-        history.stream().skip(Math.max(0, history.size()-window)).forEach(e -> allowed.remove(e.story));
+        // Keep at least three choices available to the director. The local planner prefers rarer stories.
+        history.stream().skip(Math.max(0,history.size()-2)).forEach(e -> allowed.remove(e.story));
         List<String> recent = history.stream().skip(Math.max(0, history.size()-5)).map(Ending::summary).toList();
         return Optional.of(new Casting(ids, new Frame(List.copyOf(actors), graph, List.copyOf(allowed),
-                guildLead, pressure, recent, create)));
+                guildLead, pressure, Map.copyOf(shortages), recent, trails.context(), create)));
     }
 
 
@@ -201,7 +209,7 @@ public final class Campaign {
             p.required = base + pressure - (allies ? 1 : 0);
             c.parts.put(id,p);
             player.spotlights++;
-            player.last = clock;
+
             player.scores.replaceAll((k,v) -> v/2);
         }
         active = c;
@@ -213,10 +221,32 @@ public final class Campaign {
         nextAt = clock + 120;
     }
 
+    public String marketView() {
+        if (market == null || clock >= market.closes) return "No open orders.";
+        return "Village order #" + market.number + " • " + market.goods.amount + " " + market.goods.cargo
+                + " for " + market.price + " emeralds • " + (market.closes-clock)
+                + "s remaining. Hold the goods near a villager and use /pv sell once.";
+    }
+
+    // Inventory and nearby merchant are checked by the Minecraft adapter.
+    public boolean sell(UUID id,String cargo,int count) {
+        if (paused || market == null || clock >= market.closes || !enrolled(id) ||
+                profile(id).soldAt == market.number || !market.goods.cargo.equals(cargo) || count < market.goods.amount)
+            return false;
+        Profile seller = profile(id);
+        seller.soldAt = market.number;
+        int amount = market.price + (trails.notes.containsKey(id) && trails.notes.get(id).finished ? 1 : 0);
+        seller.credits += amount;
+        seller.receipt = "Sold goods for " + amount + " emeralds";
+        shortages.compute(market.goods,(k,v) -> Math.max(0,(v==null ? 0 : v)-1));
+        return true;
+    }
+
     /** Advance one populated, unpaused second. A ballot only counts after a contribution. */
     public Ending tick(int cooldown) {
         if (paused) return null;
         clock++;
+        if (market != null && clock >= market.closes) market = null;
         if (active == null || (--active.remaining > 0 && !active.canClose())) return null;
         Chapter c = active;
         var votes = c.parts.entrySet().stream().filter(e -> e.getValue().ready() && e.getValue().vote != null).toList();
@@ -246,6 +276,13 @@ public final class Campaign {
             }
         }
         Ending ending = new Ending(c.number,c.story,outcome,c.completed(),c.source);
+        if (!failed) {
+            lastCouncil=c.number;
+            decision=winner==null ? Trails.Ending.BOTH : winner==Side.GUILD ? Trails.Ending.FREIGHT : Trails.Ending.REFUGE;
+        }
+        int deficit = shortages.compute(c.story,(k,v) -> Math.min(4,(v==null ? 0 : v) + (failed ? 2 : 1)));
+        // Failure leaves unmet demand. The next order for these goods pays more.
+        market = failed ? null : new Market(c.number,c.story,deficit + (winner==Side.GUILD ? 2 : 1),clock+cooldown);
         record(ending);
         active = null;
         nextAt = clock + cooldown;

@@ -4,6 +4,7 @@ import static dev.providence.core.Campaign.*;
 import com.mojang.logging.LogUtils;
 import dev.providence.core.Campaign;
 import dev.providence.core.Director;
+import dev.providence.core.Trails;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.*;
@@ -50,6 +51,9 @@ public final class Providence {
     }
     @SubscribeEvent public void tick(ServerTickEvent.Post e) {
         if (live != null && e.getServer().getTickCount() % 20 == 0) live.step();
+    }
+    @SubscribeEvent public void logout(PlayerEvent.PlayerLoggedOutEvent e) {
+        if (live != null) live.withdraw(e.getEntity().getUUID());
     }
     @SubscribeEvent public void login(PlayerEvent.PlayerLoggedInEvent e) {
         if (live != null && e.getEntity() instanceof ServerPlayer p) {
@@ -108,6 +112,13 @@ public final class Providence {
         final Director dm = new Director();
         final Settings settings = Settings.load();
         final boolean create = ModList.get().isLoaded("create");
+        final Trails.Kit kit = new Trails.Kit(ModList.get().isLoaded("cobblemon"),create);
+        record Invite(UUID guest,long until) {}
+        final Map<UUID,Invite> invitations = new HashMap<>();
+        void withdraw(UUID id) {
+            invitations.remove(id);
+            invitations.values().removeIf(i -> i.guest.equals(id));
+        }
         CompletableFuture<Plan> pending;
         Casting cast;
         long retryAt;
@@ -192,6 +203,7 @@ public final class Providence {
         }
         void step() {
             if (world.paused) return;
+            invitations.values().removeIf(i -> i.until <= world.clock);
             var ids = players();
             if (ids.isEmpty()) return;
             for (UUID id : ids) {
@@ -203,7 +215,14 @@ public final class Providence {
             ledger.setDirty();
             if (end != null) {
                 announce(end.summary() + " • /pv claim to collect earned emeralds.");
-                if (!end.outcome().equals("Lapsed")) grant(old,end);
+                if (world.market != null) {
+                    grant(old,end);
+                    announce(world.marketView());
+                    for (UUID id : ids) {
+                        var book = world.trails.notes.get(id);
+                        if (book!=null && book.met && !book.finished) tell(player(id),world.trails.view(id,kit,world));
+                    }
+                }
             } else if (old != null && (old.remaining == old.duration/2 || old.remaining == 60)) {
                 announce("The council is waiting. " + old.remaining + " seconds left. /pv journal");
             }

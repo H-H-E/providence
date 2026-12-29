@@ -4,7 +4,7 @@ Providence creates situations that give players a reason to talk. A good change 
 
 ## First checkout
 
-Use a JDK 21 installation. The wrapper pins Gradle and verifies its distribution. Use a fresh development world. A first run downloads Minecraft, NeoForge and development assets.
+Run `bash scripts/verify.sh` to build and check all three stacks in one go. Use a JDK 21 installation. The wrapper pins Gradle and verifies its distribution. Use a fresh development world. A first run downloads Minecraft, NeoForge and development assets.
 
 ```sh
 git clone https://github.com/H-H-E/providence.git
@@ -13,9 +13,10 @@ java -version
 ./gradlew build
 ./gradlew runGameTestServer
 bash scripts/create-test.sh
+bash scripts/cobble-test.sh
 ```
 
-Run the plain GameTest first in a clean checkout. The last command downloads the pinned Create jar from Modrinth, checks SHA-512, leaves it under `run/mods/` and requires Create to load. Move that jar out of the folder before repeating the no-Create run. On Windows use `gradlew.bat` and Git Bash for the helper. For a client, use `./gradlew runClient`.
+The three runs use isolated worlds at `run-tests/base/`, `run-tests/create/` and `run-tests/combined/`. The Bash helpers fetch the exact Modrinth dependencies and verify SHA-512 before starting. The combined run requires Create 6.0.10, Cobblemon 1.8.4 and Kotlin for Forge 5.14.0. On Windows use `gradlew.bat` and Git Bash for the helper. For a client, use `./gradlew runClient`.
 
 The simulation and GameTest require no paid credentials. Do not connect a development server to production saves. The game test uses simulated players with in-memory network channels. A real client is still needed for visual review.
 
@@ -25,8 +26,9 @@ The simulation and GameTest require no paid credentials. Do not connect a develo
 | --- | --- | --- |
 | Roles, voting, deadlines or economy | `./gradlew simulate` | Per-player participation, stalls, transfers, outcome mix and repeat scenarios |
 | Prompt, HTTP or validation | `./gradlew simulate` | Outbound data, invalid replies, timeout behaviour and quota failures |
-| Commands, world state, events, inventory | Both server configurations above | Test count, successful server exit, inventory counts and NBT round trip |
+| Commands, world state, events, inventory | All three server configurations above | Test count, successful server exit, inventory counts and NBT round trip |
 | Create integration | `bash scripts/create-test.sh` | The log must show Create loaded and the KINETIC charter exercised |
+| Investigations or Cobblemon | `bash scripts/cobble-test.sh` | Both investigators meet, use the correct registered items and finish at a lit campfire |
 | Packaging | `./gradlew build` then `jar tf build/libs/providence-1.0.0.jar` | Metadata present, no tests, saves, keys or third-party jars |
 | Wording or chat UI | Two clients on a disposable world | Compare journal text, buttons, focus, wrapping and privacy |
 

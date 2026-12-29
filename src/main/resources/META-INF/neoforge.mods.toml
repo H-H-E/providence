@@ -30,3 +30,10 @@ type="optional"
 versionRange="[6.0,7)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.providence]]
+modId="cobblemon"
+type="optional"
+versionRange="[1.6,2)"
+ordering="AFTER"
+side="BOTH"
