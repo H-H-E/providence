@@ -1,0 +1,42 @@
+manifest:
+  id: switchyard
+  title: Switchyard
+  version: 1.0.0
+  description: A railway settlement on the last night before the winter closure. Twelve empty beds, twelve freight labels and one carriage.
+  entryNodeId: platform
+bounds:
+  canon:
+    facts: [{id: departure, statement: The 00:03 can take just one carriage across the bridge.}]
+    toneRules: [Give short answers in the voice of a railway worker.]
+  capabilities:
+    allowlist: ['core:*', 'cobblemon:inspect_party', 'cobblemon:heal_party', 'cobblemon:start_trainer_battle']
+    denylist: ['core:npc_despawn']
+  statePolicy:
+    declared:
+      council_resolved: {scope: world, type: boolean, immutable: true, default: false}
+  convergence: {}
+zones:
+  - {id: station, name: Platform Six, description: A red lamp hangs above the ticket window., stagingHint: {kind: near_player}}
+  - {id: clinic, name: Ward Three, description: A riverside infirmary., stagingHint: {kind: near_player}}
+  - {id: shed, name: Pump House, description: A flooded engine shed., stagingHint: {kind: near_player}}
+cast:
+  - {id: clerk, name: Len, role: Freight clerk, persona: Protective of the night shift., speechStyle: Dry, homeZoneId: station, agenda: Find the missing crates.}
+  - {id: signalman, name: Sami, role: Signalman, persona: Afraid of another closure., speechStyle: Blunt, homeZoneId: station, agenda: Keep the crossing open., appearance: {skinPreset: rival}}
+  - {id: nurse, name: June, role: Night nurse, persona: Worries about the empty beds., speechStyle: Soft, homeZoneId: clinic, agenda: Keep water out of the ward., appearance: {skinPreset: professor}}
+  - {id: mechanic, name: Ada, role: Mechanic, persona: Knows every bearing in the shed., speechStyle: Precise, homeZoneId: shed, agenda: Restore the pump., appearance: {skinPreset: leader}}
+plot:
+  nodes:
+    - id: platform
+      act: 1
+      title: Twelve empty beds
+      summary: Two pairs of witnesses must decide what crosses the bridge.
+      mode: forced
+      forcedRecoveryHints: [Use /pvs council to check your private assignment.]
+      outcomes:
+        - id: dispatched
+          label: Dispatch the carriage
+          agentSelectable: false
+          condition: {fact: {scope: world, key: council_resolved, op: eq, value: true}}
+          nextNodeIds: [departure]
+          summaryTemplate: The guard stamps the waybill and swings the red lamp.
+    - {id: departure, title: The 00:03, mode: multi_path, act: 2, summary: The last train crosses the river., isEnding: true, outcomes: []}

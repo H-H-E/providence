@@ -1,0 +1,34 @@
+threads:
+- role: merchant
+  contact: clerk
+  task: ledger
+  start: Your sister signed for twelve missing crates.
+  clue: Twelve crates were invoiced at the child fare. Your sister added a blanket to every order.
+  proof: Under the ink, twelve first names appear. Your sister left a thumbprint beside the smallest one.
+- role: scout
+  contact: signalman
+  task: rail
+  start: Your father drove the last train out.
+  clue: The signalman kept twelve half tickets. Each has a freight number punched through it.
+  proof: The siding flexes under one loaded carriage. Two will buckle the points.
+- role: medic
+  contact: nurse
+  task: water
+  start: The clinic taps run dry every night at 00:03.
+  clue: The ward floods whenever the third axle passes. The nurse has been counting by the sound at night.
+  proof: A bucket fills in ninety seconds. The ward can hold until dawn. Twelve names are still on the discharge board.
+- role: engineer
+  contact: mechanic
+  task: cog
+  start: The foundry blames your pump design for the flood.
+  clue: On the third turn the pump misses a stroke. Your replacement seal never arrived.
+  proof: The cog meshes. With a hand crank the pump can travel without its flywheel, leaving room for six.
+discoveries:
+- The labels match the tickets. Someone booked the children as freight to get them past the closed border.
+- The third axle shakes the worn seal loose. Moving the train tonight will flood the ward.
+- The names under the ink match the discharge board. Your sister was hiding children. The ward has until dawn.
+- The siding can carry six children and half a pump. The night crew could rebuild it by dawn.
+endings:
+- Twelve children come home. Their families take turns bailing out the clinic until sunrise.
+- The pump saves the ward. The children spend another night on the platform.
+- Six children ride beside a dismantled pump. Both crews work through the night.

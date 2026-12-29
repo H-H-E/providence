@@ -1,0 +1,24 @@
+id: last_carriage
+title: The Last Carriage
+premise: At 00:03 a train has room for twelve missing children or a pump for a flooding clinic. A tie leaves six seats beside a dismantled pump.
+style: Write intimate railway mysteries with tangible evidence. Let the stakes emerge when players compare notes.
+adaptation: auto
+roles:
+  - {id: merchant, motive: Clear your sister of falsifying a freight manifest., tasks: [ledger]}
+  - {id: scout, motive: Find out why your father drove an empty train., tasks: [rail]}
+  - {id: medic, motive: Keep the clinic alive until dawn., tasks: [battery, water]}
+  - {id: engineer, motive: Find out why your pump failed., tasks: [cog, iron]}
+votes:
+  - {id: families, label: Bring all twelve children home}
+  - {id: pump, label: Save the clinic tonight}
+tasks:
+  - {id: battery, label: Catch an Electric-type Pokémon to test the field battery., event: 'cobblemon:pokemon_captured', payload: {types: electric}, mods: [cobblemon]}
+  - {id: ledger, label: Hold paper and use /pvs council show to trace the manifest., event: player.item_shown, payload: {itemId: 'minecraft:paper'}}
+  - {id: rail, label: Hold a rail and use /pvs council show to test the siding., event: player.item_shown, payload: {itemId: 'minecraft:rail'}}
+  - {id: water, label: Hold a water bucket and use /pvs council show to measure the leak., event: player.item_shown, payload: {itemId: 'minecraft:water_bucket'}}
+  - {id: cog, label: Hold a Create cogwheel and use /pvs council show to test the pump., event: player.item_shown, payload: {itemId: 'create:cogwheel'}, mods: [create]}
+  - {id: iron, label: Hold an iron ingot and use /pvs council show to weigh a spare seal., event: player.item_shown, payload: {itemId: 'minecraft:iron_ingot'}}
+plans:
+  - {packs: [switchyard], mods: [cobblemon], path: plans/cobble.yaml}
+  - {packs: [switchyard], mods: [create], path: plans/create.yaml}
+  - {packs: [switchyard], path: plans/rail.yaml}

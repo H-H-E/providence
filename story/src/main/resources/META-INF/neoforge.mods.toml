@@ -1,0 +1,23 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="providence_story"
+version="1.0.0"
+displayName="Providence Story"
+authors="H-H-E, John Software"
+description="Optional story NPCs, journal and director integration for Providence."
+
+[[dependencies.providence_story]]
+modId="providence"
+type="required"
+versionRange="[1.1.0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.providence_story]]
+modId="cobblemon"
+type="optional"
+versionRange="[1.8.4,2)"
+ordering="AFTER"
+side="BOTH"

@@ -1,0 +1,326 @@
+package dev.providence.story;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
+import dev.providence.story.bridge.CapabilityDispatcher;
+import dev.providence.story.bridge.CapabilityHandler;
+import dev.providence.story.bridge.GseClient;
+import dev.providence.story.bridge.MapSettingsManager;
+import dev.providence.story.bridge.ZoneManager;
+import dev.providence.story.compat.cobblemon.CobblemonHook;
+import dev.providence.story.network.Payloads;
+import dev.providence.story.npc.NpcManager;
+import dev.providence.story.npc.StoryNpcEntity;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import org.slf4j.Logger;
+
+import java.util.*;
+
+/**
+ * Providence GSE NeoForge 1.21.1 adapter.
+ * Connects asynchronously to the standalone GSE sidecar over WebSocket, owns StoryNpcEntity,
+ * semantic zone resolution, custom dialogue/journal payloads, and optional Cobblemon hooks.
+ */
+@Mod("providence_story")
+public final class Providence {
+    public static final String MOD_ID = "providence_story";
+    public static final Logger LOG = LogUtils.getLogger();
+
+    public static final DeferredRegister<EntityType<?>> ENTITIES =
+            DeferredRegister.create(Registries.ENTITY_TYPE, MOD_ID);
+
+    public static final DeferredHolder<EntityType<?>, EntityType<StoryNpcEntity>> STORY_NPC =
+            ENTITIES.register("story_npc", () -> EntityType.Builder.of(StoryNpcEntity::new, MobCategory.MISC)
+                    .sized(0.6F, 1.8F)
+                    .clientTrackingRange(10)
+                    .build("providence_story:story_npc"));
+
+    private static volatile Runtime active;
+
+    public static final class Runtime implements AutoCloseable {
+        public final MinecraftServer server;
+        public final Config config;
+        public final WorldStateData data;
+        public final ZoneManager zones;
+        public final NpcManager npcs;
+        public final MapSettingsManager mapSettings;
+        public final CapabilityDispatcher dispatcher;
+        public final GseClient client;
+        public final boolean cobblemonLoaded;
+        private final List<AutoCloseable> closeables = new ArrayList<>();
+
+        Runtime(MinecraftServer server, Config config) {
+            this.server = server;
+            this.config = config;
+            this.data = WorldStateData.get(server);
+            this.zones = new ZoneManager(server, data);
+            this.npcs = new NpcManager(server, data, zones);
+            this.cobblemonLoaded = ModList.get().isLoaded("cobblemon");
+            this.client = new GseClient(config.gseUrl(), config.authToken(), config.reconnectSeconds(), this::buildHello);
+            this.dispatcher = new CapabilityDispatcher(server, zones, npcs, client::participates);
+            this.mapSettings = new MapSettingsManager(server, zones, npcs);
+
+            dispatcher.addExtension(mapSettings);
+
+            Optional<CapabilityHandler> cobble = CobblemonHook.tryInit(server, client, zones, npcs, mapSettings);
+            cobble.ifPresent(handler -> {
+                dispatcher.addExtension(handler);
+                if (handler instanceof AutoCloseable ac) closeables.add(ac);
+            });
+            mapSettings.loadFromDisk();
+        }
+
+        private JsonObject buildHello() {
+            JsonArray players = new JsonArray();
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                if (!client.participates(p.getUUID().toString())) continue;
+                JsonObject po = new JsonObject();
+                po.addProperty("playerId", p.getUUID().toString());
+                po.addProperty("name", p.getGameProfile().getName());
+                String z = zones.zoneAt(p);
+                if (z != null) po.addProperty("zoneId", z);
+                players.add(po);
+            }
+            JsonObject hello = GseClient.buildHello(
+                    data.state.worldId,
+                    dispatcher.allDescriptors(),
+                    dispatcher.allEventTypes(),
+                    zones.snapshotJson(),
+                    players
+            );
+            JsonArray mods = new JsonArray();
+            ModList.get().getMods().forEach(mod -> mods.add(mod.getModId()));
+            hello.add("modIds", mods);
+            return hello;
+        }
+
+        void tick(int tickCount) {
+            // Drain inbound GSE commands deterministically on the server thread
+            for (int i = 0; i < 32; i++) {
+                GseClient.InboundCommand cmd = client.pollCommand();
+                if (cmd == null) break;
+                CapabilityHandler.CommandResult res = dispatcher.dispatch(cmd.capability(), cmd.params());
+                client.sendAck(cmd.commandId(), res.ok(), res.result(), res.error());
+            }
+            if (tickCount % 20 == 0) {
+                if (config.enabled()) client.ensureConnected();
+                for (var entry : zones.pollZoneTransitions().entrySet()) {
+                    ServerPlayer p = entry.getKey();
+                    JsonObject payload = new JsonObject();
+                    payload.addProperty("zoneId", entry.getValue());
+                    client.sendEvent("player.enter_zone", p.getUUID().toString(), p.getGameProfile().getName(),
+                            entry.getValue(), null, List.of(), payload);
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            client.close();
+            for (AutoCloseable ac : closeables) {
+                try { ac.close(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    public Providence(IEventBus modBus) {
+        ENTITIES.register(modBus);
+        modBus.addListener(this::registerAttributes);
+        modBus.addListener(this::registerPayloads);
+        NeoForge.EVENT_BUS.register(this);
+    }
+
+    public static Runtime runtime() {
+        return active;
+    }
+
+    /** Test/runtime helper allowing GameTest to attach a loopback GSE URL cleanly. */
+    public static Runtime reconnectForUrl(MinecraftServer server, String wsUrl) {
+        if (active != null) active.close();
+        active = new Runtime(server, new Config(
+                true, wsUrl, "", 10.0, 5));
+        active.client.connectNow();
+        return active;
+    }
+
+    private void registerAttributes(EntityAttributeCreationEvent e) {
+        e.put(STORY_NPC.get(), StoryNpcEntity.createAttributes().build());
+    }
+
+    private void registerPayloads(RegisterPayloadHandlersEvent e) {
+        PayloadRegistrar reg = e.registrar("1").optional();
+        reg.playToClient(Payloads.OpenDialoguePayload.TYPE, Payloads.OpenDialoguePayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onOpenDialogue(payload)));
+        reg.playToClient(Payloads.CloseDialoguePayload.TYPE, Payloads.CloseDialoguePayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onCloseDialogue(payload)));
+        reg.playToClient(Payloads.SyncJournalPayload.TYPE, Payloads.SyncJournalPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onSyncJournal(payload)));
+        reg.playToClient(Payloads.SyncObjectivesPayload.TYPE, Payloads.SyncObjectivesPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onSyncObjectives(payload)));
+        reg.playToClient(Payloads.OverhearPayload.TYPE, Payloads.OverhearPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onOverhear(payload)));
+        reg.playToServer(Payloads.DialogueReplyPayload.TYPE, Payloads.DialogueReplyPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() instanceof ServerPlayer sp) handleDialogueReply(sp, payload);
+                }));
+        reg.playToServer(Payloads.RequestJournalPayload.TYPE, Payloads.RequestJournalPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() instanceof ServerPlayer sp && active != null) {
+                        String json = active.dispatcher.lastJournalFor(sp.getUUID());
+                        if (!json.isEmpty() && CapabilityDispatcher.canSend(sp, Payloads.SyncJournalPayload.TYPE)) {
+                            PacketDistributor.sendToPlayer(sp, new Payloads.SyncJournalPayload(json));
+                        }
+                    }
+                }));
+    }
+
+    @SubscribeEvent public void onServerStarted(ServerStartedEvent e) {
+        Config cfg = Config.load();
+        active = new Runtime(e.getServer(), cfg);
+        if (cfg.enabled()) active.client.connectNow();
+        LOG.info("Providence GSE started • url={} • cobblemon={}", cfg.gseUrl(), active.cobblemonLoaded);
+    }
+
+    @SubscribeEvent public void onServerStopping(ServerStoppingEvent e) {
+        if (active != null) {
+            active.close();
+            active = null;
+        }
+    }
+
+    @SubscribeEvent public void onRegisterCommands(RegisterCommandsEvent e) {
+        Commands.register(e.getDispatcher(), () -> active);
+    }
+
+    @SubscribeEvent public void onServerTick(ServerTickEvent.Post e) {
+        if (active != null) active.tick(e.getServer().getTickCount());
+    }
+
+    @SubscribeEvent public void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent e) {
+        if (active != null && e.getEntity() instanceof ServerPlayer p) {
+            active.client.sendEvent("player.join", p.getUUID().toString(), p.getGameProfile().getName(),
+                    active.zones.zoneAt(p), null, List.of(), new JsonObject());
+        }
+    }
+
+    @SubscribeEvent public void onPlayerLeave(PlayerEvent.PlayerLoggedOutEvent e) {
+        if (active != null && e.getEntity() instanceof ServerPlayer p) {
+            active.zones.forgetPlayer(p.getUUID());
+            active.client.sendEvent("player.leave", p.getUUID().toString(), p.getGameProfile().getName(),
+                    null, null, List.of(), new JsonObject());
+        }
+    }
+
+    public static void handleNpcInteract(ServerPlayer player, StoryNpcEntity npc) {
+        Runtime rt = active;
+        if (rt == null) return;
+        if (!rt.client.participates(player.getUUID().toString())) {
+            player.sendSystemMessage(Component.literal("Join the story with /pvs join or /pvs council join <role>."));
+            return;
+        }
+        if (!rt.client.isConnected()) {
+            player.sendSystemMessage(Component.literal("✦ " + npc.displayName() + ": (GSE sidecar offline — try again soon.)"));
+            return;
+        }
+        JsonObject payload = new JsonObject();
+        payload.addProperty("text", "interact");
+        rt.client.sendEvent("npc.interact", player.getUUID().toString(), player.getGameProfile().getName(),
+                npc.zoneId(), npc.actorId(), nearbyPlayerIds(player, npc.actorId(), rt), payload);
+        if (CapabilityDispatcher.canSend(player, Payloads.OpenDialoguePayload.TYPE)) {
+            PacketDistributor.sendToPlayer(player, new Payloads.OpenDialoguePayload(
+                    npc.actorId(),
+                    npc.displayName(),
+                    npc.roleTitle(),
+                    npc.skinPreset(),
+                    npc.badgeColor(),
+                    "...",
+                    "thinking",
+                    false,
+                    List.of()
+            ));
+        }
+    }
+
+    private static void handleDialogueReply(ServerPlayer player, Payloads.DialogueReplyPayload reply) {
+        Runtime rt = active;
+        if (rt == null) return;
+        JsonObject payload = new JsonObject();
+        StoryNpcEntity source = rt.npcs.find(reply.actorId());
+        if (!"close".equals(reply.kind()) && (source == null || source.level() != player.level()
+                || player.isSpectator() || source.distanceToSqr(player) > 64)) return;
+        String eventType = switch (reply.kind()) {
+            case "choice" -> {
+                payload.addProperty("choiceId", reply.choiceId());
+                payload.addProperty("label", reply.text());
+                yield "dialogue.choice";
+            }
+            case "close" -> {
+                StoryNpcEntity npc = rt.npcs.find(reply.actorId());
+                if (npc != null && player.getUUID().toString().equals(npc.talkingTo())) npc.setTalkingTo("");
+                yield "dialogue.close";
+            }
+            default -> {
+                payload.addProperty("text", reply.text());
+                yield "dialogue.free_text";
+            }
+        };
+        rt.client.sendEvent(eventType, player.getUUID().toString(), player.getGameProfile().getName(),
+                rt.zones.zoneAt(player), reply.actorId(), nearbyPlayerIds(player, reply.actorId(), rt), payload);
+    }
+
+    static List<String> nearbyPlayerIds(ServerPlayer speaker, String actorId, Runtime rt) {
+        StoryNpcEntity npc = rt.npcs.find(actorId);
+        double radius = npc != null ? npc.overhearRadius() : rt.config.defaultOverhearRadius();
+        double maxSq = radius * radius;
+        List<String> out = new ArrayList<>();
+        for (ServerPlayer other : speaker.server.getPlayerList().getPlayers()) {
+            if (other == speaker || other.level() != speaker.level() || other.isSpectator()) continue;
+            if (!rt.client.participates(other.getUUID().toString())) continue;
+            if (other.distanceToSqr(speaker) <= maxSq) out.add(other.getUUID().toString());
+        }
+        return out;
+    }
+
+    /** Tiny hook registry set only on Dist.CLIENT so common code never touches Screen/Minecraft classes. */
+    public static final class ClientBridge {
+        public interface Handler {
+            void openDialogue(Payloads.OpenDialoguePayload payload);
+            void closeDialogue(Payloads.CloseDialoguePayload payload);
+            void syncJournal(Payloads.SyncJournalPayload payload);
+            void syncObjectives(Payloads.SyncObjectivesPayload payload);
+            void overhear(Payloads.OverhearPayload payload);
+        }
+
+        private static volatile Handler handler;
+
+        public static void install(Handler h) { handler = h; }
+
+        static void onOpenDialogue(Payloads.OpenDialoguePayload p) { if (handler != null) handler.openDialogue(p); }
+        static void onCloseDialogue(Payloads.CloseDialoguePayload p) { if (handler != null) handler.closeDialogue(p); }
+        static void onSyncJournal(Payloads.SyncJournalPayload p) { if (handler != null) handler.syncJournal(p); }
+        static void onSyncObjectives(Payloads.SyncObjectivesPayload p) { if (handler != null) handler.syncObjectives(p); }
+        static void onOverhear(Payloads.OverhearPayload p) { if (handler != null) handler.overhear(p); }
+    }
+}
