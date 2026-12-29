@@ -16,6 +16,7 @@ neoForge {
         client { client() }
         gameTestServer {
             type = "gameTestServer"
+            systemProperty "providence.requireCreate", providers.gradleProperty("requireCreate").orElse("false").get()
             systemProperty "neoforge.enabledGameTestNamespaces", "providence"
         }
     }
@@ -29,3 +30,9 @@ tasks.register('simulate', JavaExec) {
     enableAssertions = true
 }
 check.dependsOn simulate
+
+tasks.named('jar') {
+    exclude 'dev/providence/CouncilGameTest*.class', 'data/providence/structure/council.nbt'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

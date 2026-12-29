@@ -1,0 +1,43 @@
+# Providence agent guide
+
+Applies to this entire repository. Read the nearest more specific guide as well, if present.
+
+## Start here
+
+- Read README.md and CONTRIBUTING.md. Inspect `git status --short --branch` and local diffs before editing. Preserve work you did not create.
+- Target Minecraft Java 1.21.1, Java 21 and NeoForge 21.1.269. Create 6 is optional. The test pin is 6.0.10. Check build.gradle and the mod descriptor together when changing versions.
+- Follow the requested branch and delivery scope. Never force-push, overwrite someone else's changes or publish a release without authorization. Inspect staged files, including generated files, before pushing.
+- Prefer the smallest change that solves the problem. Reproduce a reported bug before fixing it when feasible.
+
+## Code map
+
+Paths below start at `src/main/java/dev/providence/`.
+
+| File | Responsibility |
+| --- | --- |
+| core/Campaign.java | Authoritative rules, clock, votes, typed plans, history, trust and eligibility |
+| core/Director.java | Pseudonymous request, Vercel client, strict action vocabulary, local story bank |
+| Providence.java | NeoForge lifecycle, server signals, cast validation, budget, async completion, messages and effects |
+| Commands.java | Brigadier permissions, proximity and inventory transactions |
+| Ledger.java | Overworld SavedData and serialized schema |
+| Settings.java | Bounded server settings and safe offline defaults |
+| CouncilGameTest.java | Development-only NeoForge integration test, excluded from the release jar |
+
+The reproducible season runner lives under `src/test/java/dev/providence/core/`. Keep the core independent of Minecraft classes so a simulation and a live world run the same rules.
+
+## Invariants
+
+1. The server owns player identity, eligibility, inventory, rewards, deadlines and outcomes. Advance them on the server thread. Never block a tick for network I/O. A worker receives a detached Frame. Recheck participants and current state before applying its answer.
+2. Only opted-in players contribute signals. Keep names, coordinates, UUIDs, raw chat, private clues and keys outside model context. Use per-request aliases. Send private messages to the intended player only. Do not print response bodies or headers on failure.
+3. The model may select a legal dilemma, roles, patrons and plain prose. Never interpret prose as commands, selectors, NBT, links or executable components. Reject unknown keys, missing participants, invalid roles and impossible dependencies. Keep timeouts, daily caps and an offline path.
+4. Keep proposals, transfers and claims idempotent. Check the item, quantity, free slot, distance, dimension and consent before mutating the inventory. Mark the ledger dirty for durable changes. Repeated actions must conserve items and credits.
+5. Keep serialized identifiers stable. Add a tested migration for breaking changes. Never test on a user's world. Keep dedicated server code free of client classes. Gate optional mod features on runtime availability.
+6. Preserve player agency. No forced PvP, sabotage, block destruction, fabricated accusations, arbitrary item grants or NPC claims that silently become server facts. Use bounded rewards and let players decline.
+
+## Before handing off
+
+- Run `./gradlew build` for compilation, packaging and simulation. Use `./gradlew simulate` for iteration.
+- For Minecraft-facing changes run `./gradlew runGameTestServer` in a clean run directory, then `bash scripts/create-test.sh`. Verify the test actually ran. A server that launches with zero tests proves very little.
+- Never read or commit credential files. Default tests use loopback HTTP. Only run a paid live test when authorized and configured. Keep the normal build independent of a key.
+- Add regression tests for the failure mode you fixed. Clearly separate simulation, mock HTTP, real Gateway, headless GameTest and human playtesting in reports.
+- Update docs and test evidence for changed behaviour. Run `git diff --check`. Do not commit build caches, worlds, other mods or raw server logs. If asked to push, verify the resulting remote branch and give the commit link.

@@ -166,7 +166,9 @@ public final class Campaign {
         }
         var allowed = EnumSet.allOf(Story.class);
         if (!create) allowed.remove(Story.KINETIC);
-        history.stream().skip(Math.max(0, history.size()-2)).forEach(e -> allowed.remove(e.story));
+        // Keep an entire rotation fresh, even when one specialty dominates the roster.
+        int window = allowed.size()-1;
+        history.stream().skip(Math.max(0, history.size()-window)).forEach(e -> allowed.remove(e.story));
         List<String> recent = history.stream().skip(Math.max(0, history.size()-5)).map(Ending::summary).toList();
         return Optional.of(new Casting(ids, new Frame(List.copyOf(actors), graph, List.copyOf(allowed),
                 guildLead, pressure, recent, create)));
