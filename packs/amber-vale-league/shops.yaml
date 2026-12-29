@@ -1,0 +1,189 @@
+currency:
+  name: Coins
+  symbol: "₽"
+  startingBalance: 500
+
+shops:
+  - id: server_shop
+    title: "PokéMart Supply"
+    subtitle: "Remote league supply catalog"
+    kind: server
+    allowSell: true
+    defaultSellRatio: 0.5
+    categories: [pokeballs, healing, supplies]
+    items:
+      - id: poke_ball
+        itemId: "cobblemon:poke_ball"
+        displayName: "Poké Ball"
+        description: "Reliable capture ball for wild encounters."
+        category: pokeballs
+        count: 1
+        buyPrice: 200
+        sellPrice: 100
+      - id: great_ball
+        itemId: "cobblemon:great_ball"
+        displayName: "Great Ball"
+        description: "Unlocked after earning the Verdant Badge."
+        category: pokeballs
+        count: 1
+        buyPrice: 600
+        sellPrice: 300
+        unlockCondition:
+          fact:
+            scope: world
+            key: verdant_badge
+            op: eq
+            value: true
+      - id: ultra_ball
+        itemId: "cobblemon:ultra_ball"
+        displayName: "Ultra Ball"
+        description: "Unlocked after earning the Forge Badge."
+        category: pokeballs
+        count: 1
+        buyPrice: 1200
+        sellPrice: 600
+        unlockCondition:
+          fact:
+            scope: world
+            key: forge_badge
+            op: eq
+            value: true
+      - id: potion
+        itemId: "cobblemon:potion"
+        displayName: "Potion"
+        description: "Restores 20 HP to a Pokémon."
+        category: healing
+        count: 1
+        buyPrice: 300
+        sellPrice: 150
+      - id: super_potion
+        itemId: "cobblemon:super_potion"
+        displayName: "Super Potion"
+        description: "Unlocked after earning the Verdant Badge."
+        category: healing
+        count: 1
+        buyPrice: 700
+        sellPrice: 350
+        unlockCondition:
+          fact:
+            scope: world
+            key: verdant_badge
+            op: eq
+            value: true
+      - id: hyper_potion
+        itemId: "cobblemon:hyper_potion"
+        displayName: "Hyper Potion"
+        description: "Unlocked after earning the Forge Badge."
+        category: healing
+        count: 1
+        buyPrice: 1200
+        sellPrice: 600
+        unlockCondition:
+          fact:
+            scope: world
+            key: forge_badge
+            op: eq
+            value: true
+      - id: antidote
+        itemId: "cobblemon:antidote"
+        displayName: "Antidote"
+        description: "Cures poison."
+        category: healing
+        count: 1
+        buyPrice: 100
+        sellPrice: 50
+      - id: trail_bread
+        itemId: "minecraft:bread"
+        displayName: "Trail Bread"
+        description: "Warm loaf for long route hikes."
+        category: supplies
+        count: 4
+        buyPrice: 40
+        sellPrice: 15
+      - id: campfire_bundle
+        itemId: "minecraft:campfire"
+        displayName: "Campfire"
+        description: "Rest stop essentials."
+        category: supplies
+        count: 1
+        buyPrice: 120
+        sellPrice: 50
+        maxStockPerPlayer: 4
+
+  - id: vale_mart_shop
+    title: "Amber Town Mart"
+    subtitle: "Clerk Tessa's local provisions"
+    kind: npc
+    allowSell: true
+    defaultSellRatio: 0.5
+    npcActorId: mart_clerk_tessa
+    categories: [pokeballs, healing, supplies]
+    items:
+      - id: tessa_poke_ball_pack
+        itemId: "cobblemon:poke_ball"
+        displayName: "Poké Ball (x5)"
+        description: "Starter bundle discount."
+        category: pokeballs
+        count: 5
+        buyPrice: 900
+        sellPrice: 450
+      - id: tessa_potion
+        itemId: "cobblemon:potion"
+        displayName: "Potion"
+        category: healing
+        count: 1
+        buyPrice: 280
+        sellPrice: 140
+      - id: tessa_oran_berry
+        itemId: "cobblemon:oran_berry"
+        displayName: "Oran Berry"
+        category: healing
+        count: 2
+        buyPrice: 80
+        sellPrice: 40
+      - id: tessa_bread
+        itemId: "minecraft:bread"
+        displayName: "Bakery Bread"
+        category: supplies
+        count: 4
+        buyPrice: 35
+        sellPrice: 15
+
+  - id: quarry_supply_shop
+    title: "Quarry Field Outpost"
+    subtitle: "Warden Mira's expedition stock"
+    kind: npc
+    allowSell: true
+    defaultSellRatio: 0.5
+    npcActorId: warden_mira
+    categories: [pokeballs, supplies]
+    items:
+      - id: mira_torch_pack
+        itemId: "minecraft:torch"
+        displayName: "Torch Bundle"
+        category: supplies
+        count: 16
+        buyPrice: 60
+        sellPrice: 20
+      - id: mira_great_ball
+        itemId: "cobblemon:great_ball"
+        displayName: "Great Ball"
+        category: pokeballs
+        count: 1
+        buyPrice: 580
+        sellPrice: 290
+        maxStockPerPlayer: 10
+        unlockCondition:
+          fact:
+            scope: world
+            key: verdant_badge
+            op: eq
+            value: true
+      - id: mira_iron_pick
+        itemId: "minecraft:iron_pickaxe"
+        displayName: "Quarry Pickaxe"
+        category: supplies
+        count: 1
+        buyPrice: 250
+        sellPrice: 100
+        maxStockPerPlayer: 2

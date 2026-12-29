@@ -1,0 +1,36 @@
+{
+  "name": "@providence/gse",
+  "version": "2.0.0",
+  "description": "Game-agnostic Generative Story Engine (GSE) sidecar server, validator, memory, and CLI.",
+  "type": "module",
+  "bin": {
+    "gse": "dist/cli.js"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./validator": "./dist/validator/validate-pack.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "cli": "node dist/cli.js",
+    "serve": "node dist/cli.js serve"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@types/ws": "^8.5.14",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  }
+}

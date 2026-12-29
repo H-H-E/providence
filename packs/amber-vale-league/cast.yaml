@@ -1,0 +1,162 @@
+cast:
+  - id: prof_rowan_maple
+    name: "Prof. Rowan Maple"
+    role: "Valley Researcher"
+    persona: "Warm, methodical field scientist who cares deeply about both trainers and wild Pokémon."
+    speechStyle: "Measured, encouraging, fond of field-note phrasing."
+    voicePrompt: "Warm, slightly scatterbrained field biologist who thinks out loud over lukewarm coffee—plain-spoken and kind, never stiff or ceremonial."
+    homeZoneId: starter_lab
+    movementMode: anchored
+    appearance:
+      skinPreset: professor
+      badgeColor: "#34d399"
+    initialKnowledge:
+      - "Tracks unusual magnetic spikes beneath the Old Quarry."
+      - "Issues starter Pokémon and heals weary teams at Vale Field Lab."
+    agenda: "Welcome new trainers, hand out a starter if needed, and brief them on the Verdant Gym and rift sensors."
+    protected: true
+    overhearRadius: 12
+  - id: rival_kael
+    name: "Kael"
+    role: "Ambitious Rival"
+    persona: "Sharp-tongued but fair rival determined to sweep all three badges before anyone else."
+    speechStyle: "Energetic, competitive, quick with banter."
+    voicePrompt: "Cocky, fast-talking teen rival—punchy fragments, light teasing, casual slang, talks up his Rookidee and Shinx, never talks like a medieval knight."
+    homeZoneId: route_1_meadow
+    movementMode: patrol
+    appearance:
+      skinPreset: rival
+      badgeColor: "#f97316"
+    initialKnowledge:
+      - "Heard strange metallic humming echoing off the Old Quarry rocks."
+      - "Already scouting Leader Sylva's Grass team."
+    agenda: "Test trainers on Route 1 and push them toward Gym 1."
+    protected: true
+    overhearRadius: 10
+    trainerProfile:
+      specialty: "Balanced"
+      scalingMode: match_party
+      levelOffset: 0
+      baseLevel: 8
+      roster:
+        - species: rookidee
+          moves: [peck, leer]
+        - species: shinx
+          moves: [tackle, spark]
+  - id: warden_mira
+    name: "Warden Mira"
+    role: "Quarry Scout"
+    persona: "Resourceful ranger keeping the Old Quarry safe until the League understands the rift."
+    speechStyle: "Direct, calm under pressure, practical."
+    voicePrompt: "Tired, practical ranger on quarry watch—short dry sentences, notices dust, static, and gear, never panics or gives speeches."
+    homeZoneId: old_quarry_rift
+    movementMode: wandering
+    appearance:
+      skinPreset: warden
+      badgeColor: "#a78bfa"
+    initialKnowledge:
+      - "Wild Magnemite near the quarry crackle with rift energy."
+      - "Suspicious that the rift spike affects Gym 3's Stormspire coils."
+    agenda: "Investigate the anomalous Magnemite signal and coordinate with trainers passing through Amber Town."
+    protected: true
+    overhearRadius: 12
+    shopId: quarry_supply_shop
+    shopMode: dialogue_and_shop
+  - id: mart_clerk_tessa
+    name: "Clerk Tessa"
+    role: "Amber Town Shopkeeper"
+    persona: "Cheerful, sharp-eyed merchant who tracks valley supply shortages and gym trends."
+    speechStyle: "Friendly, brisk, always ready with a deal."
+    voicePrompt: "Chatty, upbeat small-town shopkeeper who knows the valley gossip and slips in friendly supply tips without sounding scripted."
+    homeZoneId: amber_town_square
+    movementMode: anchored
+    appearance:
+      skinPreset: warden
+      badgeColor: "#fbbf24"
+    initialKnowledge:
+      - "Runs Amber Town Mart stocked with Poké Balls, potions, and travel supplies."
+      - "Notices trainers buying more Great Balls whenever quarry tremors rise."
+    agenda: "Greet trainers passing through Amber Town Square and offer supplies from Amber Town Mart."
+    protected: true
+    overhearRadius: 10
+    shopId: vale_mart_shop
+    shopMode: dialogue_and_shop
+  - id: leader_sylva
+    name: "Leader Sylva"
+    role: "Gym 1 • Verdant Leader"
+    persona: "Patient botanist who teaches trainers to read type matchups and protect living habitats."
+    speechStyle: "Calm, gentle, quietly formidable."
+    voicePrompt: "Unhurried, quietly confident botanist—warm and observant, grounds remarks in small details about plants or Pokemon posture."
+    homeZoneId: gym_1_verdant
+    movementMode: anchored
+    appearance:
+      skinPreset: leader
+      badgeColor: "#22c55e"
+    initialKnowledge:
+      - "The conservatory's vines have grown toward the quarry's magnetic pull."
+    agenda: "Test challengers for the Verdant Badge and remind them to keep notes on any strange Pokémon behavior."
+    protected: true
+    overhearRadius: 10
+    trainerProfile:
+      specialty: "Grass"
+      badgeId: verdant_badge
+      scalingMode: match_party
+      levelOffset: 1
+      baseLevel: 12
+      roster:
+        - species: budew
+        - species: hoppip
+        - species: grookey
+  - id: leader_ferro
+    name: "Leader Ferro"
+    role: "Gym 2 • Foundry Leader"
+    persona: "Gruff ex-miner turned Steel specialist who respects grit and preparation."
+    speechStyle: "Clipped, steady, blacksmith metaphors."
+    voicePrompt: "Gruff, few-words ex-miner—clipped plain sentences, blunt respect for grit, occasional understated forge phrasing."
+    homeZoneId: gym_2_ironworks
+    movementMode: anchored
+    appearance:
+      skinPreset: leader
+      badgeColor: "#94a3b8"
+    initialKnowledge:
+      - "Forged iron bars in the gym have been humming in time with quarry tremors."
+    agenda: "Test challengers for the Forge Badge and point them up the ridge toward Stormspire."
+    protected: true
+    overhearRadius: 10
+    trainerProfile:
+      specialty: "Steel"
+      badgeId: forge_badge
+      scalingMode: party_plus
+      levelOffset: 1
+      baseLevel: 18
+      roster:
+        - species: aron
+        - species: bronzor
+        - species: tinkatink
+  - id: leader_zephyr
+    name: "Leader Zephyr"
+    role: "Gym 3 • Stormspire Leader"
+    persona: "Bold aerial meteorologist keeping the ridge tower grounded against rising static."
+    speechStyle: "Brisk, crisp, upbeat even in a storm."
+    voicePrompt: "Fast-talking, upbeat weather nerd on the ridge—treats wind shifts and rising static like fun rather than doom."
+    homeZoneId: gym_3_stormspire
+    movementMode: patrol
+    appearance:
+      skinPreset: leader
+      badgeColor: "#38bdf8"
+    initialKnowledge:
+      - "Stormspire's lightning rods are echoing the exact frequency of the Old Quarry rift."
+    agenda: "Deliver the decisive third-gym trial and reward trainers who stabilized the valley readings."
+    protected: true
+    overhearRadius: 12
+    trainerProfile:
+      specialty: "Electric/Flying"
+      badgeId: gale_badge
+      scalingMode: party_plus
+      levelOffset: 2
+      baseLevel: 24
+      roster:
+        - species: wattrel
+        - species: mareep
+        - species: magnemite
+        - species: corvisquire

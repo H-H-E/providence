@@ -1,0 +1,272 @@
+nodes:
+  - id: intro_lab
+    act: 1
+    title: "Check In at Vale Field Lab"
+    summary: "Meet Prof. Rowan Maple to register for the Amber Vale league circuit and inspect the first rift reading."
+    mode: forced
+    objectives:
+      - id: meet_prof
+        scope: shared
+        title: "Visit Prof. Rowan Maple"
+        description: "Speak with Prof. Rowan Maple at Vale Field Lab to get started."
+        zoneId: starter_lab
+        actorId: prof_rowan_maple
+    outcomes:
+      - id: briefed
+        label: "Briefed by Professor"
+        condition:
+          fact:
+            scope: world
+            key: met_professor
+            op: eq
+            value: true
+        agentSelectable: true
+        nextNodeIds: [route1_fieldwork, rival_first_clash]
+        summaryTemplate: "Trainers checked in with Prof. Rowan Maple and launched their Amber Vale league run."
+    forcedRecoveryHints:
+      - "Head to Vale Field Lab and speak with Prof. Rowan Maple for your league registration."
+
+  - id: route1_fieldwork
+    act: 1
+    title: "Route 1 Field Survey"
+    summary: "Capture wild Pokémon on Route 1 to build your party and feed sightings back to the lab."
+    mode: multi_path
+    objectives:
+      - id: catch_first
+        scope: player
+        title: "Capture a Wild Pokémon"
+        description: "Catch at least one wild Pokémon around Route 1 Meadow."
+        zoneId: route_1_meadow
+    outcomes:
+      - id: surveyed
+        label: "Fieldwork Complete"
+        condition:
+          fact:
+            scope: player
+            key: captures
+            op: gte
+            value: 1
+        agentSelectable: true
+        nextNodeIds: [gym1_verdant]
+        summaryTemplate: "Wild captures on Route 1 gave Prof. Maple fresh baseline readings."
+      - id: bypassed
+        label: "Skip Straight to Gym 1"
+        agentSelectable: true
+        nextNodeIds: [gym1_verdant]
+        summaryTemplate: "Trainers pressed directly ahead toward the Verdant Conservatory Gym."
+
+  - id: rival_first_clash
+    act: 1
+    title: "Rival Kael's Challenge"
+    summary: "Meet Kael on Route 1 Meadow and settle who leads the early circuit."
+    mode: multi_path
+    objectives:
+      - id: beat_kael
+        scope: shared
+        title: "Battle Kael"
+        description: "Challenge Rival Kael on Route 1 Meadow."
+        zoneId: route_1_meadow
+        actorId: rival_kael
+    outcomes:
+      - id: kael_beaten
+        label: "Defeated Kael"
+        condition:
+          fact:
+            scope: world
+            key: rival_defeated
+            op: eq
+            value: true
+        agentSelectable: true
+        stateDeltas:
+          - scope: world
+            key: league_standing
+            op: set
+            value: challenger
+        nextNodeIds: [gym1_verdant]
+        summaryTemplate: "Kael was defeated on Route 1 and vowed to beat the trainers to Stormspire."
+
+  - id: gym1_verdant
+    act: 1
+    title: "Gym 1: The Verdant Badge"
+    summary: "Challenge Leader Sylva at the Verdant Conservatory Gym to earn the first badge."
+    mode: forced
+    allowRetryCycle: true
+    objectives:
+      - id: win_verdant
+        scope: shared
+        title: "Defeat Leader Sylva"
+        description: "Talk to Leader Sylva at Verdant Conservatory Gym and win the Verdant Badge."
+        zoneId: gym_1_verdant
+        actorId: leader_sylva
+    outcomes:
+      - id: verdant_won
+        label: "Earned Verdant Badge"
+        condition:
+          fact:
+            scope: world
+            key: verdant_badge
+            op: eq
+            value: true
+        agentSelectable: false
+        actions:
+          - capability: core:world_announce
+            params:
+              text: "Act II begins! Unusual tremors are humming beneath the Old Quarry."
+              tone: story
+            target: none
+        nextNodeIds: [quarry_anomaly, gym2_ironworks]
+        summaryTemplate: "Leader Sylva awarded the Verdant Badge as strange tremors began at the Old Quarry."
+    forcedRecoveryHints:
+      - "Leader Sylva is waiting at the Verdant Conservatory Gym. Heal up and challenge her for your first badge."
+
+  - id: quarry_anomaly
+    act: 2
+    title: "Old Quarry Anomaly"
+    summary: "Help Warden Mira investigate and capture the anomalous Pokémon surging out of the Old Quarry Rift."
+    mode: multi_path
+    objectives:
+      - id: investigate_quarry
+        scope: shared
+        title: "Investigate Old Quarry Rift"
+        description: "Speak with Warden Mira and capture the anomalous Magnemite signal."
+        zoneId: old_quarry_rift
+        actorId: warden_mira
+    outcomes:
+      - id: anomaly_contained
+        label: "Contained Anomaly"
+        condition:
+          fact:
+            scope: world
+            key: quarry_resolved
+            op: eq
+            value: true
+        agentSelectable: true
+        stateDeltas:
+          - scope: world
+            key: league_standing
+            op: set
+            value: contender
+        nextNodeIds: [rift_escalation]
+        summaryTemplate: "Warden Mira and the trainers contained the Old Quarry anomaly, uncovering resonance with Stormspire."
+      - id: anomaly_deferred
+        label: "Push Ahead Unresolved"
+        agentSelectable: true
+        stateDeltas:
+          - scope: world
+            key: rift_level
+            op: set
+            value: 3
+        nextNodeIds: [rift_escalation]
+        summaryTemplate: "The quarry anomaly was left pulsing, sending stronger static up toward the Stormspire."
+
+  - id: gym2_ironworks
+    act: 2
+    title: "Gym 2: The Forge Badge"
+    summary: "Face Leader Ferro inside the Ironworks Foundry Gym to claim your second badge."
+    mode: forced
+    allowRetryCycle: true
+    objectives:
+      - id: win_forge
+        scope: shared
+        title: "Defeat Leader Ferro"
+        description: "Challenge Leader Ferro at Ironworks Foundry Gym for the Forge Badge."
+        zoneId: gym_2_ironworks
+        actorId: leader_ferro
+    outcomes:
+      - id: forge_won
+        label: "Earned Forge Badge"
+        condition:
+          fact:
+            scope: world
+            key: forge_badge
+            op: eq
+            value: true
+        agentSelectable: false
+        nextNodeIds: [rift_escalation]
+        summaryTemplate: "Leader Ferro awarded the Forge Badge and noted his anvils were vibrating with the ridge storm."
+    forcedRecoveryHints:
+      - "Leader Ferro is holding court at Ironworks Foundry Gym. Bring a strong team or heal before the rematch."
+
+  - id: rift_escalation
+    act: 3
+    title: "Static on the Ridge"
+    summary: "As the rift peaks, check in with the ridge circuit and prepare for the third Gym at Stormspire."
+    mode: forced
+    preconditions:
+      all:
+        - fact:
+            scope: world
+            key: forge_badge
+            op: eq
+            value: true
+    objectives:
+      - id: prepare_stormspire
+        scope: shared
+        title: "Reach Stormspire Tower"
+        description: "Make your final preparations and confront Leader Zephyr at Stormspire Tower Gym."
+        zoneId: ridge_observatory
+    outcomes:
+      - id: proceed_to_gym3
+        label: "Enter Stormspire Trial"
+        condition:
+          fact:
+            scope: world
+            key: forge_badge
+            op: eq
+            value: true
+        agentSelectable: true
+        nextNodeIds: [gym3_stormspire]
+        summaryTemplate: "Trainers ascended the ridge through surging static toward Stormspire Tower."
+    forcedRecoveryHints:
+      - "Stormspire Tower awaits above the ridge. Heal up and prepare for Leader Zephyr."
+
+  - id: gym3_stormspire
+    act: 3
+    title: "Gym 3: The Gale Badge"
+    summary: "Defeat Leader Zephyr atop Stormspire Tower Gym to claim the third badge and complete the vertical slice."
+    mode: forced
+    allowRetryCycle: true
+    objectives:
+      - id: win_gale
+        scope: shared
+        title: "Defeat Leader Zephyr"
+        description: "Challenge Leader Zephyr at Stormspire Tower Gym to earn the Gale Badge."
+        zoneId: gym_3_stormspire
+        actorId: leader_zephyr
+    outcomes:
+      - id: gale_won
+        label: "Earned Gale Badge"
+        condition:
+          fact:
+            scope: world
+            key: gale_badge
+            op: eq
+            value: true
+        agentSelectable: false
+        stateDeltas:
+          - scope: world
+            key: league_standing
+            op: set
+            value: crest_holder
+          - scope: world
+            key: rift_level
+            op: set
+            value: 0
+        actions:
+          - capability: core:world_announce
+            params:
+              text: "Victory! With the Gale Badge won, Stormspire stabilizes the valley rift."
+              tone: victory
+            target: none
+        nextNodeIds: [slice_finale]
+        summaryTemplate: "Leader Zephyr fell atop Stormspire Tower; the Gale Badge completed the three-gym circuit and stabilized Amber Vale."
+    forcedRecoveryHints:
+      - "Leader Zephyr awaits at Stormspire Tower Gym. Regroup, heal your team, and claim the Gale Badge."
+
+  - id: slice_finale
+    act: 3
+    title: "Crest of Amber Vale"
+    summary: "All three badges have been claimed and the rift readings have calmed—for now. The deeper region awaits."
+    mode: multi_path
+    isEnding: true
+    outcomes: []

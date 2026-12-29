@@ -9,3 +9,10 @@ out/
 *.key
 *.properties.local
 .DS_Store
+gse/node_modules/
+gse/dist/
+gse/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+server-test/
