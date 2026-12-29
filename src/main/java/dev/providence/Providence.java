@@ -1,242 +1,348 @@
 package dev.providence;
 
-import static dev.providence.core.Campaign.*;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
-import dev.providence.core.Campaign;
-import dev.providence.core.Director;
-import dev.providence.core.Trails;
-import net.minecraft.ChatFormatting;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.*;
+import dev.providence.bridge.CapabilityDispatcher;
+import dev.providence.bridge.CapabilityHandler;
+import dev.providence.bridge.GseClient;
+import dev.providence.bridge.MapSettingsManager;
+import dev.providence.bridge.ZoneManager;
+import dev.providence.compat.cobblemon.CobblemonHook;
+import dev.providence.econ.EconomyService;
+import dev.providence.network.Payloads;
+import dev.providence.npc.NpcManager;
+import dev.providence.npc.StoryNpcEntity;
+import dev.providence.shop.ShopManager;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.*;
-import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.entity.player.*;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.server.*;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
 
-import java.time.*;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
-import java.util.stream.Collectors;
 
+/**
+ * Providence GSE NeoForge 1.21.1 adapter.
+ * Connects asynchronously to the standalone GSE sidecar over WebSocket, owns StoryNpcEntity,
+ * semantic zone resolution, custom dialogue/journal payloads, and optional Cobblemon hooks.
+ */
 @Mod("providence")
 public final class Providence {
-    static final Logger LOG = LogUtils.getLogger();
-    private Session live;
+    public static final String MOD_ID = "providence";
+    public static final Logger LOG = LogUtils.getLogger();
 
-    public Providence() { NeoForge.EVENT_BUS.register(this); }
+    public static final DeferredRegister<EntityType<?>> ENTITIES =
+            DeferredRegister.create(Registries.ENTITY_TYPE, MOD_ID);
 
-    @SubscribeEvent public void start(ServerStartedEvent e) { live = new Session(e.getServer()); }
-    @SubscribeEvent public void stop(ServerStoppingEvent e) {
-        if (live != null) {
-            live.abort();
-            live.dm.close();
-            live = null;
-        }
-    }
-    @SubscribeEvent public void commands(RegisterCommandsEvent e) {
-        Commands.register(e.getDispatcher(),() -> live);
-    }
-    @SubscribeEvent public void tick(ServerTickEvent.Post e) {
-        if (live != null && e.getServer().getTickCount() % 20 == 0) live.step();
-    }
-    @SubscribeEvent public void logout(PlayerEvent.PlayerLoggedOutEvent e) {
-        if (live != null) live.withdraw(e.getEntity().getUUID());
-    }
-    @SubscribeEvent public void login(PlayerEvent.PlayerLoggedInEvent e) {
-        if (live != null && e.getEntity() instanceof ServerPlayer p) {
-            if (live.world.enrolled(p.getUUID())) live.journal(p);
-            else tell(p,"Providence • Optional shared stories. /pv join shares anonymous activity counts with the AI director. /pv help");
-        }
-    }
-    @SubscribeEvent public void place(BlockEvent.EntityPlaceEvent e) {
-        if (e.getEntity() instanceof ServerPlayer p)
-            signal(p, placement(BuiltInRegistries.BLOCK.getKey(e.getPlacedBlock().getBlock()).getNamespace()));
-    }
-    static Skill placement(String namespace) { return namespace.equals("create") ? Skill.ENGINEER : Skill.BUILDER; }
-    @SubscribeEvent public void craft(PlayerEvent.ItemCraftedEvent e) {
-        if (e.getEntity() instanceof ServerPlayer p &&
-                BuiltInRegistries.ITEM.getKey(e.getCrafting().getItem()).getNamespace().equals("create"))
-            signal(p,Skill.ENGINEER);
-    }
-    @SubscribeEvent public void mine(BlockEvent.BreakEvent e) {
-        if (!(e.getPlayer() instanceof ServerPlayer p)) return;
-        var state = e.getState();
-        if (state.getBlock() instanceof CropBlock crop && crop.isMaxAge(state)) signal(p,Skill.FARMER);
-        else if (state.getTags().anyMatch(t -> t.location().toString().equals("c:ores")) ||
-                BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath().endsWith("_ore")) signal(p,Skill.MINER);
-    }
-    @SubscribeEvent public void trade(TradeWithVillagerEvent e) {
-        if (e.getEntity() instanceof ServerPlayer p) signal(p,Skill.MERCHANT);
-    }
-    @SubscribeEvent public void kill(LivingDeathEvent e) {
-        if (e.getEntity() instanceof Enemy && e.getSource().getEntity() instanceof ServerPlayer p) signal(p,Skill.GUARD);
-    }
-    private void signal(ServerPlayer p, Skill skill) {
-        if (live == null || p instanceof FakePlayer || !live.world.enrolled(p.getUUID())) return;
-        if (live.world.observe(p.getUUID(),skill)) ballot(p);
-        live.ledger.setDirty();
-    }
+    public static final DeferredHolder<EntityType<?>, EntityType<StoryNpcEntity>> STORY_NPC =
+            ENTITIES.register("story_npc", () -> EntityType.Builder.of(StoryNpcEntity::new, MobCategory.MISC)
+                    .sized(0.6F, 1.8F)
+                    .clientTrackingRange(10)
+                    .build("providence:story_npc"));
 
-    static void tell(ServerPlayer p, String text) {
-        p.sendSystemMessage(Component.literal("✦ ").withStyle(ChatFormatting.GOLD)
-                .append(Component.literal(text).withStyle(ChatFormatting.WHITE)));
-    }
-    static MutableComponent link(String label,String cmd,ChatFormatting color) {
-        return Component.literal(" [" + label + "] ").withStyle(s -> s.withColor(color)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,cmd))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,Component.literal(cmd))));
-    }
-    static void ballot(ServerPlayer p) {
-        p.sendSystemMessage(Component.literal("Cast your sealed ballot")
-                .append(link("Guild","/pv vote guild",ChatFormatting.GOLD))
-                .append(link("Commons","/pv vote commons",ChatFormatting.AQUA)));
-    }
+    private static volatile Runtime active;
 
-    static final class Session {
-        final MinecraftServer server;
-        final Ledger ledger;
-        final Campaign world;
-        final Director dm = new Director();
-        final Settings settings = Settings.load();
-        final boolean create = ModList.get().isLoaded("create");
-        final Trails.Kit kit = new Trails.Kit(ModList.get().isLoaded("cobblemon"),create);
-        record Invite(UUID guest,long until) {}
-        final Map<UUID,Invite> invitations = new HashMap<>();
-        void withdraw(UUID id) {
-            invitations.remove(id);
-            invitations.values().removeIf(i -> i.guest.equals(id));
-        }
-        CompletableFuture<Plan> pending;
-        Casting cast;
-        long retryAt;
+    public static final class Runtime implements AutoCloseable {
+        public final MinecraftServer server;
+        public final Config config;
+        public final WorldStateData data;
+        public final ZoneManager zones;
+        public final NpcManager npcs;
+        public final MapSettingsManager mapSettings;
+        public final EconomyService economy;
+        public final ShopManager shops;
+        public final CapabilityDispatcher dispatcher;
+        public final GseClient client;
+        public final boolean cobblemonLoaded;
+        private final List<AutoCloseable> closeables = new ArrayList<>();
 
-        Session(MinecraftServer server) {
+        Runtime(MinecraftServer server, Config config) {
             this.server = server;
-            ledger = Ledger.get(server);
-            world = ledger.world;
-            LOG.info("Providence loaded • Create={} • director={} configured={}",create,dm.source(),dm.connected());
+            this.config = config;
+            this.data = WorldStateData.get(server);
+            this.zones = new ZoneManager(server, data);
+            this.npcs = new NpcManager(server, data, zones);
+            this.dispatcher = new CapabilityDispatcher(server, zones, npcs);
+            this.cobblemonLoaded = ModList.get().isLoaded("cobblemon");
+            this.client = new GseClient(config.gseUrl(), config.authToken(), config.reconnectSeconds(), this::buildHello);
+            this.mapSettings = new MapSettingsManager(server, zones, npcs);
+            this.economy = new EconomyService(server, data, config, client, zones);
+            this.shops = new ShopManager(server, data, economy, client, zones, config.serverShopId());
+
+            dispatcher.addExtension(mapSettings);
+            dispatcher.addExtension(economy);
+            dispatcher.addExtension(shops);
+
+            Optional<CapabilityHandler> cobble = CobblemonHook.tryInit(server, client, zones, npcs, mapSettings);
+            cobble.ifPresent(handler -> {
+                dispatcher.addExtension(handler);
+                if (handler instanceof AutoCloseable ac) closeables.add(ac);
+            });
+            mapSettings.loadFromDisk();
         }
-        List<UUID> players() {
-            return server.getPlayerList().getPlayers().stream().filter(p -> !p.isSpectator() && !(p instanceof FakePlayer))
-                    .map(ServerPlayer::getUUID).filter(world::enrolled).toList();
-        }
-        ServerPlayer player(UUID id) { return server.getPlayerList().getPlayer(id); }
-        void announce(String msg) { for (UUID id : players()) tell(player(id),msg); }
-        void journal(ServerPlayer p) {
-            UUID id = p.getUUID();
-            tell(p,world.publicView());
-            if (world.part(id) != null) {
-                String names = world.active.parts.keySet().stream().map(this::player).filter(Objects::nonNull)
-                        .map(v -> v.getGameProfile().getName()).collect(Collectors.joining(", "));
-                tell(p,"Delegates online • " + names + "\n" + world.privateView(id));
-                if (world.part(id).ready()) ballot(p);
+
+        private JsonObject buildHello() {
+            JsonArray players = new JsonArray();
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                JsonObject po = new JsonObject();
+                po.addProperty("playerId", p.getUUID().toString());
+                po.addProperty("name", p.getGameProfile().getName());
+                String z = zones.zoneAt(p);
+                if (z != null) po.addProperty("zoneId", z);
+                players.add(po);
             }
-            Profile profile = world.people.get(id);
-            if (profile != null && profile.credits > 0) tell(p,profile.receipt + " • /pv claim (" + profile.credits + " available)");
+            return GseClient.buildHello(
+                    data.state.worldId,
+                    dispatcher.allDescriptors(),
+                    dispatcher.allEventTypes(),
+                    zones.snapshotJson(),
+                    players
+            );
         }
-        void abort() {
-            if (pending != null) pending.cancel(true);
-            pending = null;
-            cast = null;
-        }
-        String begin() {
-            if (pending != null) return "A dispatch is already being written.";
-            if (world.clock < retryAt) return "Director cooling down for " + (retryAt-world.clock) + "s.";
-            var choice = world.cast(players(),create);
-            if (choice.isEmpty()) return "Requires two enrolled players, no open charter and an unpaused campaign.";
-            cast = choice.get();
-            long today = LocalDate.now(ZoneOffset.UTC).toEpochDay();
-            if (today > world.budgetDay) { world.budgetDay = today; world.calls = 0; }
-            ledger.setDirty();
-            if (dm.connected() && world.calls < settings.dailyCalls()) {
-                world.calls++;
-                retryAt = world.clock + 60;
-                try {
-                    pending = dm.plan(cast.frame());
-                    return dm.source()+" is drafting the charter.";
-                } catch (RuntimeException ignored) { LOG.warn("Providence could not start a director request."); }
+
+        void tick(int tickCount) {
+            // Drain inbound GSE commands deterministically on the server thread
+            for (int i = 0; i < 32; i++) {
+                GseClient.InboundCommand cmd = client.pollCommand();
+                if (cmd == null) break;
+                CapabilityHandler.CommandResult res = dispatcher.dispatch(cmd.capability(), cmd.params());
+                client.sendAck(cmd.commandId(), res.ok(), res.result(), res.error());
             }
-            return fallback();
-        }
-        String fallback() {
-            if (settings.fallback()) {
-                publish(Director.local(cast.frame()),"built-in");
-                return "Built-in charter issued.";
-            }
-            world.nextAt = world.clock + 300;
-            world.lastMode = "Director unavailable";
-            cast = null;
-            return "Director unavailable. Fallback disabled.";
-        }
-        void publish(Plan plan, String mode) {
-            world.start(cast,plan,mode,settings.duration());
-            cast = null;
-            ledger.setDirty();
-            for (UUID id : players()) journal(player(id));
-            LOG.info("Providence charter #{} • {} • {}",world.serial,plan.story(),mode);
-        }
-        void finishRequest(List<UUID> ids) {
-            var job = pending;
-            pending = null;
-            if (!ids.containsAll(cast.ids())) { cast = null; world.nextAt = world.clock + 60; return; }
-            Plan plan;
-            try { plan = job.join(); }
-            catch (RuntimeException ignored) {
-                LOG.warn("Providence director plan unavailable or rejected. No generated text logged.");
-                fallback();
-                return;
-            }
-            publish(plan,dm.source());
-        }
-        void step() {
-            if (world.paused) return;
-            invitations.values().removeIf(i -> i.until <= world.clock);
-            var ids = players();
-            if (ids.isEmpty()) return;
-            for (UUID id : ids) {
-                ServerPlayer p = player(id);
-                if (world.travel(id,p.level().dimension().location().toString(),p.getBlockX(),p.getBlockZ())) ballot(p);
-            }
-            Chapter old = world.active;
-            Ending end = world.tick(settings.cooldown());
-            ledger.setDirty();
-            if (end != null) {
-                announce(end.summary() + " • /pv claim to collect earned emeralds.");
-                if (world.market != null) {
-                    grant(old,end);
-                    announce(world.marketView());
-                    for (UUID id : ids) {
-                        var book = world.trails.notes.get(id);
-                        if (book!=null && book.met && !book.finished) tell(player(id),world.trails.view(id,kit,world));
-                    }
+            if (tickCount % 20 == 0) {
+                if (config.enabled()) client.ensureConnected();
+                for (var entry : zones.pollZoneTransitions().entrySet()) {
+                    ServerPlayer p = entry.getKey();
+                    JsonObject payload = new JsonObject();
+                    payload.addProperty("zoneId", entry.getValue());
+                    client.sendEvent("player.enter_zone", p.getUUID().toString(), p.getGameProfile().getName(),
+                            entry.getValue(), null, List.of(), payload);
                 }
-            } else if (old != null && (old.remaining == old.duration/2 || old.remaining == 60)) {
-                announce("The council is waiting. " + old.remaining + " seconds left. /pv journal");
-            }
-            if (pending != null) {
-                if (pending.isDone()) finishRequest(ids);
-            } else if (world.active == null && world.clock >= world.nextAt && ids.size() >= 2 && world.clock >= retryAt) begin();
-        }
-        void grant(Chapter c, Ending result) {
-            var effect = result.outcome().equals(c.story.guild) ? MobEffects.DIG_SPEED :
-                    result.outcome().equals(c.story.commons) ? MobEffects.MOVEMENT_SPEED : MobEffects.NIGHT_VISION;
-            for (UUID id : players()) {
-                ServerPlayer p = player(id);
-                p.addEffect(new MobEffectInstance(effect,20*180,0));
             }
         }
+
+        @Override
+        public void close() {
+            client.close();
+            for (AutoCloseable ac : closeables) {
+                try { ac.close(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    public Providence(IEventBus modBus) {
+        ENTITIES.register(modBus);
+        modBus.addListener(this::registerAttributes);
+        modBus.addListener(this::registerPayloads);
+        NeoForge.EVENT_BUS.register(this);
+    }
+
+    public static Runtime runtime() {
+        return active;
+    }
+
+    /** Test/runtime helper allowing GameTest to attach a loopback GSE URL cleanly. */
+    public static Runtime reconnectForUrl(MinecraftServer server, String wsUrl) {
+        if (active != null) active.close();
+        Config loaded = Config.load();
+        active = new Runtime(server, new Config(
+                true, wsUrl, "", 10.0, 5,
+                loaded.economyProvider(), loaded.currencyName(), loaded.currencySymbol(), loaded.startingBalance(), loaded.serverShopId()
+        ));
+        active.client.connectNow();
+        return active;
+    }
+
+    private void registerAttributes(EntityAttributeCreationEvent e) {
+        e.put(STORY_NPC.get(), StoryNpcEntity.createAttributes().build());
+    }
+
+    private void registerPayloads(RegisterPayloadHandlersEvent e) {
+        PayloadRegistrar reg = e.registrar("1").optional();
+        reg.playToClient(Payloads.OpenDialoguePayload.TYPE, Payloads.OpenDialoguePayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onOpenDialogue(payload)));
+        reg.playToClient(Payloads.CloseDialoguePayload.TYPE, Payloads.CloseDialoguePayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onCloseDialogue(payload)));
+        reg.playToClient(Payloads.SyncJournalPayload.TYPE, Payloads.SyncJournalPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onSyncJournal(payload)));
+        reg.playToClient(Payloads.SyncObjectivesPayload.TYPE, Payloads.SyncObjectivesPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onSyncObjectives(payload)));
+        reg.playToClient(Payloads.OverhearPayload.TYPE, Payloads.OverhearPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onOverhear(payload)));
+        reg.playToClient(Payloads.OpenShopPayload.TYPE, Payloads.OpenShopPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onOpenShop(payload)));
+        reg.playToServer(Payloads.DialogueReplyPayload.TYPE, Payloads.DialogueReplyPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() instanceof ServerPlayer sp) handleDialogueReply(sp, payload);
+                }));
+        reg.playToServer(Payloads.RequestJournalPayload.TYPE, Payloads.RequestJournalPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() instanceof ServerPlayer sp && active != null) {
+                        String json = active.dispatcher.lastJournalFor(sp.getUUID());
+                        if (!json.isEmpty() && CapabilityDispatcher.canSend(sp, Payloads.SyncJournalPayload.TYPE)) {
+                            PacketDistributor.sendToPlayer(sp, new Payloads.SyncJournalPayload(json));
+                        }
+                    }
+                }));
+        reg.playToServer(Payloads.RequestShopPayload.TYPE, Payloads.RequestShopPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() instanceof ServerPlayer sp && active != null) {
+                        StoryNpcEntity npc = payload.actorId().isBlank() ? null : active.npcs.find(payload.actorId());
+                        active.shops.openShop(sp, payload.shopId(), payload.actorId(), npc != null ? npc.displayName() : null);
+                    }
+                }));
+        reg.playToServer(Payloads.ShopTransactionPayload.TYPE, Payloads.ShopTransactionPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() instanceof ServerPlayer sp && active != null) {
+                        active.shops.executeTransaction(sp, payload.shopId(), payload.offerId(), payload.action(), payload.quantity());
+                    }
+                }));
+    }
+
+    @SubscribeEvent public void onServerStarted(ServerStartedEvent e) {
+        Config cfg = Config.load();
+        active = new Runtime(e.getServer(), cfg);
+        if (cfg.enabled()) active.client.connectNow();
+        LOG.info("Providence GSE started • url={} • cobblemon={}", cfg.gseUrl(), active.cobblemonLoaded);
+    }
+
+    @SubscribeEvent public void onServerStopping(ServerStoppingEvent e) {
+        if (active != null) {
+            active.close();
+            active = null;
+        }
+    }
+
+    @SubscribeEvent public void onRegisterCommands(RegisterCommandsEvent e) {
+        Commands.register(e.getDispatcher(), () -> active);
+    }
+
+    @SubscribeEvent public void onServerTick(ServerTickEvent.Post e) {
+        if (active != null) active.tick(e.getServer().getTickCount());
+    }
+
+    @SubscribeEvent public void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent e) {
+        if (active != null && e.getEntity() instanceof ServerPlayer p) {
+            active.client.sendEvent("player.join", p.getUUID().toString(), p.getGameProfile().getName(),
+                    active.zones.zoneAt(p), null, List.of(), new JsonObject());
+        }
+    }
+
+    @SubscribeEvent public void onPlayerLeave(PlayerEvent.PlayerLoggedOutEvent e) {
+        if (active != null && e.getEntity() instanceof ServerPlayer p) {
+            active.zones.forgetPlayer(p.getUUID());
+            active.client.sendEvent("player.leave", p.getUUID().toString(), p.getGameProfile().getName(),
+                    null, null, List.of(), new JsonObject());
+        }
+    }
+
+    public static void handleNpcShopOpen(ServerPlayer player, StoryNpcEntity npc) {
+        Runtime rt = active;
+        if (rt == null) return;
+        rt.shops.openShop(player, npc.shopId(), npc.actorId(), npc.displayName());
+    }
+
+    public static void handleNpcInteract(ServerPlayer player, StoryNpcEntity npc) {
+        Runtime rt = active;
+        if (rt == null) return;
+        if (!rt.client.isConnected()) {
+            player.sendSystemMessage(Component.literal("✦ " + npc.displayName() + ": (GSE sidecar offline — try again soon.)"));
+            return;
+        }
+        JsonObject payload = new JsonObject();
+        payload.addProperty("text", "interact");
+        rt.client.sendEvent("npc.interact", player.getUUID().toString(), player.getGameProfile().getName(),
+                npc.zoneId(), npc.actorId(), nearbyPlayerIds(player, npc.actorId(), rt), payload);
+        if (CapabilityDispatcher.canSend(player, Payloads.OpenDialoguePayload.TYPE)) {
+            PacketDistributor.sendToPlayer(player, new Payloads.OpenDialoguePayload(
+                    npc.actorId(),
+                    npc.displayName(),
+                    npc.roleTitle(),
+                    npc.skinPreset(),
+                    npc.badgeColor(),
+                    "...",
+                    "thinking",
+                    false,
+                    npc.shopId(),
+                    List.of()
+            ));
+        }
+    }
+
+    private static void handleDialogueReply(ServerPlayer player, Payloads.DialogueReplyPayload reply) {
+        Runtime rt = active;
+        if (rt == null) return;
+        JsonObject payload = new JsonObject();
+        String eventType = switch (reply.kind()) {
+            case "choice" -> {
+                payload.addProperty("choiceId", reply.choiceId());
+                payload.addProperty("label", reply.text());
+                yield "dialogue.choice";
+            }
+            case "close" -> {
+                StoryNpcEntity npc = rt.npcs.find(reply.actorId());
+                if (npc != null && player.getUUID().toString().equals(npc.talkingTo())) npc.setTalkingTo("");
+                yield "dialogue.close";
+            }
+            default -> {
+                payload.addProperty("text", reply.text());
+                yield "dialogue.free_text";
+            }
+        };
+        rt.client.sendEvent(eventType, player.getUUID().toString(), player.getGameProfile().getName(),
+                rt.zones.zoneAt(player), reply.actorId(), nearbyPlayerIds(player, reply.actorId(), rt), payload);
+    }
+
+    static List<String> nearbyPlayerIds(ServerPlayer speaker, String actorId, Runtime rt) {
+        StoryNpcEntity npc = rt.npcs.find(actorId);
+        double radius = npc != null ? npc.overhearRadius() : rt.config.defaultOverhearRadius();
+        double maxSq = radius * radius;
+        List<String> out = new ArrayList<>();
+        for (ServerPlayer other : speaker.server.getPlayerList().getPlayers()) {
+            if (other == speaker || other.level() != speaker.level() || other.isSpectator()) continue;
+            if (other.distanceToSqr(speaker) <= maxSq) out.add(other.getUUID().toString());
+        }
+        return out;
+    }
+
+    /** Tiny hook registry set only on Dist.CLIENT so common code never touches Screen/Minecraft classes. */
+    public static final class ClientBridge {
+        public interface Handler {
+            void openDialogue(Payloads.OpenDialoguePayload payload);
+            void closeDialogue(Payloads.CloseDialoguePayload payload);
+            void syncJournal(Payloads.SyncJournalPayload payload);
+            void syncObjectives(Payloads.SyncObjectivesPayload payload);
+            void overhear(Payloads.OverhearPayload payload);
+            void openShop(Payloads.OpenShopPayload payload);
+        }
+
+        private static volatile Handler handler;
+
+        public static void install(Handler h) { handler = h; }
+
+        static void onOpenDialogue(Payloads.OpenDialoguePayload p) { if (handler != null) handler.openDialogue(p); }
+        static void onCloseDialogue(Payloads.CloseDialoguePayload p) { if (handler != null) handler.closeDialogue(p); }
+        static void onSyncJournal(Payloads.SyncJournalPayload p) { if (handler != null) handler.syncJournal(p); }
+        static void onSyncObjectives(Payloads.SyncObjectivesPayload p) { if (handler != null) handler.syncObjectives(p); }
+        static void onOverhear(Payloads.OverhearPayload p) { if (handler != null) handler.overhear(p); }
+        static void onOpenShop(Payloads.OpenShopPayload p) { if (handler != null) handler.openShop(p); }
     }
 }
