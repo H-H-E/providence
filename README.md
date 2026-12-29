@@ -1,81 +1,161 @@
-# Providence
+<h1 align="center">
+  <img src="docs/art/providence.png" width="100%" alt="Providence — four travellers compare a map between a midnight orchard and a steam railway">
+</h1>
 
-**A multiplayer story director for Minecraft Java 1.21.1** · NeoForge · Create · Cobblemon · DeepSeek Flash
+<p align="center">
+  <strong>A multiplayer dungeon master for Minecraft Java</strong><br>
+  A different secret for every player. One decision the whole settlement has to live with.
+</p>
 
-At midnight every third tree in the orchard flowers. A railway worker finds fruit under the floorboards of an empty carriage. The two players receive different letters. It takes both of them to work out what the council is about to vote on.
+<p align="center">
+  <a href="https://github.com/H-H-E/providence/raw/refs/heads/main/dist/providence-1.1.0.jar"><strong>Download 1.1.0 ↓</strong></a>
+  &nbsp; · &nbsp; <a href="#play-with-friends">Start playing</a>
+  &nbsp; · &nbsp; <a href="#run-a-local-demo">Run a demo</a>
+  &nbsp; · &nbsp; <a href="docs/SEASON.md">Read the campaign</a>
+</p>
 
-Providence adds opt-in investigations, secret interests, physical deliveries and a village market to an existing survival world. The characters in the story are the people playing on the server. The interface uses ordinary Minecraft chat, clickable vote buttons and inventory items.
+<p align="center">
+  <code>Minecraft 1.21.1</code> &nbsp; <code>NeoForge 21.1</code> &nbsp; <code>Java 21</code> &nbsp; <code>2–4 delegates per council</code>
+</p>
 
-[Get the mod](dist/providence-1.1.0.jar) · [Test evidence](docs/TESTING.md) · [Story guide with spoilers](docs/TRAILS.md) · [Contribute](CONTRIBUTING.md) · [Agent guide](AGENTS.md)
+## The last train leaves tonight
 
-## Demo a season locally
+There’s room for one more carriage before winter. The foundry needs machine tools. Families are still waiting on the platform. Everyone sees the same choice in chat. Then the private messages arrive.
 
-Run these from a checkout with JDK 21. The first command replays [The third carriage](docs/SEASON.md). The second runs an example program that you can replace with your own agent.
+| Noura · Merchant | Tarek · Scout |
+| :--- | :--- |
+| The brass tag on your orchard crate matches a railway axle. Your ledger could free up the carriage. | A rusted pipe runs beneath the tracks. Only the merchant’s tag can tell you where it goes. |
+| **Your patron wants the families home.** | **Your patron wants the tools shipped.** |
+
+Noura hands Tarek three iron ingots. He votes against his patron. The families come home **3–1**. One passenger brings back a copper bell clapper that turns out to be part of a pump.
+
+That happened in [a six-session simulation with DeepSeek Flash](docs/SEASON.md). You can replay every vote, swap in your own director, or let your friends make a mess of the railway themselves.
+
+## Play with friends
+
+**Install** · Back up your world and stop the server. Use Java 21, Minecraft 1.21.1 and NeoForge 21.1.269. Put [providence-1.1.0.jar](dist/providence-1.1.0.jar) in `mods/` and start the server. Keep client and server modpacks in sync. [Verify the download](dist/SHA256SUMS).
+
+**Choose a director** · Built-in stories work on a fresh install with no API key. Configure a model before startup if you want it to write the dispatches and private clues.
+
+| Director | Server setup |
+| :--- | :--- |
+| **Built-in** | Leave the model and Gateway variables unset. |
+| **Local model** | Set `PROVIDENCE_LOCAL_MODEL` and optionally `PROVIDENCE_LOCAL_PORT`. [Connect your server →](docs/LOCAL-DEMO.md#use-it-in-minecraft) |
+| **[DeepSeek V4.1 Flash](https://vercel.com/ai-gateway/models/deepseek/deepseek-v4.1-flash)** | Set `AI_GATEWAY_API_KEY` in the server environment. Calls use Vercel AI Gateway and may incur charges. |
+
+**Open a council** · Have two or more players enter `/pv join`. An operator can use `/pv admin start` right away. Otherwise the first council opens after 120 active seconds.
+
+1. **Read your brief.** Use `/pv journal` for your patron, clue and task. Decide what to tell the others.
+2. **Earn a vote.** Complete your task or put the requested supplies in your hand and use `/pv deliver <player>` near another delegate.
+3. **Pick a side.** Use the clickable chat buttons, `/pv vote guild` or `/pv vote commons`. You can change your mind until the council closes.
+4. **See what changed.** Check `/pv history`, collect emeralds with `/pv claim` and look for a new village order with `/pv market`.
+
+## Two letters, one postmark
+
+<img src="docs/art/field-notes.png" width="100%" alt="A sliced berry with three copper rings and a notched railway axle flank a map of the orchard and the line">
+
+| The Silent Orchard | The Empty Train |
+| :--- | :--- |
+| *Every third tree flowers at midnight. The beekeeper swears she hears an engine underground.* | *The 00:03 arrives without a driver. In the third carriage, the floorboards are warm and smell of fruit.* |
+| `/pv trail orchard` | `/pv trail rail` |
+| Inspect sweet berries, or an Oran Berry with **Cobblemon**. | Inspect a rail, or a shaft with **Create**. |
+
+Hold the sample and enter `/pv inspect`. Find someone on the other trail, stand within six blocks and both use `/pv link <player>` within a minute. After the next successful council, check `/pv trail` for what to bring to the campfire.
+
+<details>
+<summary><strong>Optional mods and the three endings</strong> · spoilers</summary>
+
+Both trails work in the base mod. The optional integrations change which items you use.
+
+| Tested combination | What it adds |
+| :--- | :--- |
+| [Create 6.0.10](https://modrinth.com/mod/create) | Engineering tasks, the canal charter, shafts, fluid pipes and cogwheels |
+| [Cobblemon 1.8.4](https://modrinth.com/mod/cobblemon) with [Kotlin for Forge 5.14.0](https://modrinth.com/mod/kotlin-for-forge) | Oran Berries, medicinal leeks and red apricorns as evidence and tools |
+
+The Guild can turn the empty carriage into a travelling nursery. The Commons can restore water to a field hospital. A truce gives both plans a chance. Investigators who finish earn an extra emerald on future village orders.
+
+[Read the complete investigation guide →](docs/TRAILS.md)
+
+</details>
+
+## Run a local demo
+
+With a JDK 21 checkout, replay the recorded campaign in the terminal. This checks all six outcomes, the four players’ earnings and every pair’s trust score. It needs no model, Minecraft client or Gateway key.
 
 ```sh
 ./gradlew demo --args="--replay examples/third-carriage.json"
-./gradlew demo --args="--agent python3 scripts/example_agent.py"
 ```
 
-For a local OpenAI-compatible server set `PROVIDENCE_LOCAL_MODEL` to its model ID and `PROVIDENCE_LOCAL_PORT` to its port, then run `./gradlew demo`. The same variables work in the Minecraft server process. Demo mode requires no Gateway key and never silently substitutes a story. [Local server setup, agent protocol and headless replay](docs/LOCAL-DEMO.md).
+**Want to DM it yourself?** Replace the example Python program with your own agent, or point the demo at a local OpenAI-compatible model. Fresh runs write the GM journal and replay to `build/demo/`.
 
-## Play the first session
+```sh
+# Give a local program one council at a time
+./gradlew demo --args="--agent python3 scripts/example_agent.py"
 
-1. Back up the world and stop the server. Install Java 21 and NeoForge 21.1.269 for Minecraft 1.21.1. Put the Providence jar under `mods/`. For the combined experience install [Create](https://modrinth.com/mod/create) 6.0.10, [Cobblemon](https://modrinth.com/mod/cobblemon) 1.8.4 and [Kotlin for Forge](https://modrinth.com/mod/kotlin-for-forge) 5.14.0 on the server and clients. Use matching modpack versions. Providence has no dedicated client UI.
-2. Set `AI_GATEWAY_API_KEY` in the **server process environment** for DeepSeek, or use the local model settings above. Keep it out of client packs, command history, server properties and Git. Restart after changing the key. Offline play is available without one.
-3. Have at least two players enter `/pv join`. One can follow `/pv trail orchard`, another `/pv trail rail`. Each player can read their own clue with `/pv trail`. Hold the requested sample and use `/pv inspect`.
-4. Compare stories. Meet within six blocks and each use `/pv link <otherPlayer>` within one minute. Watch for a council decision. If an operator wants to call the council immediately, use `/pv admin start`.
-5. Open `/pv journal` for the shared dilemma and your private assignment. Complete the task or personally hand supplies to a different delegate. Vote for the Guild or Commons. Return to `/pv trail` to see what your decision changed.
+# Or use a model already running on this machine
+PROVIDENCE_LOCAL_MODEL=qwen3:8b PROVIDENCE_LOCAL_PORT=11434 ./gradlew demo
 
-Only the investigators who consent to a meeting share progress. You can keep playing independently, skip the investigation or leave. The council continues while at least one enrolled, non-spectating player is online.
+# Replay the latest successful run on a headless server with Create and Cobblemon
+bash scripts/cobble-test.sh -PdemoTape=build/demo/plans.json
+```
 
-## Commands
+[Agent protocol and setup](docs/LOCAL-DEMO.md) &nbsp; · &nbsp; [Example agent](scripts/example_agent.py) &nbsp; · &nbsp; [Recorded season](examples/third-carriage.json)
 
-| Command | Result |
-| --- | --- |
-| `/pv join`, `/pv leave` | Opt in or stop tracking. Leaving removes an active assignment. Stored progress and credits remain. |
-| `/pv trail [orchard or rail]` | Read your letter or take a path. Switching before the ending clears your investigation evidence. |
-| `/pv inspect` | Check the main-hand item without consuming it. |
-| `/pv link <player>`, `/pv unlink` | Invite a nearby investigator, accept a reciprocal invitation or clear open invitations. |
-| `/pv journal` | Check the current charter, your task, patron and sealed ballot. |
-| `/pv deliver <player>` | Transfer exactly the specified cargo from your hand to a delegate within six blocks. They need an empty slot. Both players must be in survival or adventure mode. |
-| `/pv vote guild`, `/pv vote commons` | Vote after contributing. Revise the ballot until the council closes. |
-| `/pv market`, `/pv sell` | Check the current order. Sell plain goods once per order near an adult villager or wandering trader. This consumes goods. |
+## Field manual
+
+<details>
+<summary><strong>Commands</strong> · players and operators</summary>
+
+| Command | What it does |
+| :--- | :--- |
+| `/pv join` · `/pv leave` | Opt in or stop tracking. Leaving withdraws your active assignment. Stored progress and credits remain. |
+| `/pv journal` | Read the charter, private brief, task and ballot. |
+| `/pv trail` · `/pv trail orchard` · `/pv trail rail` | Read your letter or choose a trail. Changing trails clears unfinished evidence. |
+| `/pv inspect` | Check the item in your main hand and keep it. |
+| `/pv link <player>` · `/pv unlink` | Invite or accept a meeting, or clear open invitations. |
+| `/pv deliver <player>` | Hand over the exact cargo within six blocks. Both players need survival or adventure mode. The recipient needs an empty slot. |
+| `/pv vote guild` · `/pv vote commons` | Cast or change a vote after contributing. |
+| `/pv market` · `/pv sell` | Check the order. Sell plain goods once per order near an adult villager or wandering trader. The sale consumes the goods. |
 | `/pv claim` | Collect earned emeralds in an empty inventory slot. |
-| `/pv profile`, `/pv history` | Review activity, earnings and the last six outcomes. |
-| `/pv admin status` | Check director configuration, calls, pause state, director source and world pressure. Requires permission level 2. |
-| `/pv admin start`, `pause`, `resume`, `cancel` | Operator controls. Start bypasses the normal intermission. A cancelled charter awards nothing. |
+| `/pv profile` · `/pv history` | See earnings, activity and the last six outcomes. |
+| `/pv admin status` | Check the configured director, last source, pending request, daily budget and world pressure. |
+| `/pv admin start` · `pause` · `resume` · `cancel` | Operators with permission level 2 can skip the intermission, pause time, resume or cancel without rewards. |
 
-## What the director controls
+</details>
 
-The server picks two to four delegates, giving priority to those with the fewest previous assignments. It shuffles tie groups so the same eight friends do not spend every session in two separate parties. Observed activities include machine placement and crafting, building, travel, ore mining, farming, trading and fighting hostile mobs. Activity scores decay after each assignment.
+<details>
+<summary><strong>Votes, trust and the village economy</strong></summary>
 
-[DeepSeek V4.1 Flash](https://vercel.com/ai-gateway/models/deepseek/deepseek-v4.1-flash) receives a choice of legal charters, anonymous role summaries, pairwise trust, faction balance, shortages, investigation milestones and five recent public outcomes. It chooses a charter, writes a dispatch, and assigns each delegate one activity, patron and private clue. The server validates the plan and sends the result to the appropriate players. Calls run asynchronously against Vercel AI Gateway. A 35-second outer timeout, one pending request per server and a world-level daily limit bound requests. `/pv admin status` shows the last source and whether a request is pending. Key presence alone does not establish successful authentication.
+- The server prioritizes delegates with fewer previous assignments. Mining, building, farming, machinery, travel, trading and combat affect specialties. Older activity counts decay.
+- A full vote resolves on the next one-second update. Otherwise the deadline decides it. A tie is a truce. A missed quorum raises pressure and leaves orders unfilled.
+- Each voter in a successful council earns two emeralds, plus one if their patron wins. Online participants get three minutes of Haste for the Guild, Speed for the Commons or Night Vision for a truce.
+- Deliveries, shared successes and voting records affect trust. At 3 trust, an ally on the same council reduces your assignment by one action. Pressure increases it.
+- Unfilled demand raises future prices. Sales reduce shortages. The overworld ledger at `data/providence.dat` keeps 128 outcomes, assignments, player progress, relationships, credits and the daily counter.
 
-The author-written investigation remains playable with the built-in director. The live model cannot execute console commands, change inventories or set rewards. Text may still be inaccurate. Server instructions in the journal take precedence. The rail and orchard are story settings. Providence does not generate a new railway, orchard or autonomous NPC population.
+</details>
 
-## Stakes and continuity
+<details>
+<summary><strong>Server settings and privacy</strong></summary>
 
-- At least two ballots are needed. A fully voted chapter resolves on the next one-second update. Otherwise the deadline decides it. A tie is a truce. Insufficient ballots raise pressure and leave goods in short supply.
-- A successful vote gives each voter two emeralds plus one if their patron wins. Online participants receive three minutes of Haste, Speed or Night Vision for a Guild victory, Commons victory or truce respectively.
-- A short-lived village order opens for the charter's cargo. Unfilled demand raises subsequent prices. Sales lower the shortage. Finishing the investigation gives a permanent one-emerald bonus per sale.
-- Handoffs and shared successes affect pairwise trust. Trusted partners reduce each other's workload. Pressure increases it. The ledger retains 128 council outcomes and stores active assignments, individual progress, economic state, relationships, credits and the daily counter in the overworld's `data/providence.dat`.
-- The server stores UUIDs and the last sampled travel position locally. The Gateway receives aliases and aggregated actions. The mod does not read free-form chat or send player names, exact coordinates or UUIDs to the model. Administrators with access to the save can read private state.
+Edit `config/providence.properties` after first startup and restart. The clock stops while paused or when no enrolled, non-spectating players are online.
 
-## Server settings
+| Setting | Default | Effect |
+| :--- | ---: | :--- |
+| `duration` | 1200 | Active seconds per charter, from 60 to 86400 |
+| `cooldown` | 600 | Seconds between councils and duration of market orders, from 60 to 86400 |
+| `dailyCalls` | 48 | Requests per UTC day per world, including failures. Set to 0 to disable model calls. |
+| `fallback` | true | Issue built-in stories on missing credentials, quota, invalid output or failure. Set to false to delay the next attempt instead. |
 
-Edit `config/providence.properties` after first startup, then restart.
+The server allows one pending request. The outer timeout is 35 seconds for the Gateway and 125 seconds for local HTTP. The limit counts calls. Configure spending limits separately at the Gateway. Keep credentials out of Git, client packs, command history and server properties.
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| duration | 1200 | Charter length in active seconds, from 60 to 86400 |
-| cooldown | 600 | Seconds between councils and duration of a market order, from 60 to 86400 |
-| dailyCalls | 48 | Requests per UTC day per world, including failed attempts. Set to 0 for offline play. |
-| fallback | true | Use built-in stories on missing credentials, quota, invalid output or network failure. False delays the next attempt. |
+**What leaves the server** · The model receives rotating aliases, activity counts, trust, eligible choices, faction balance, shortages, investigation milestones and five recent public outcomes. Names, UUIDs, coordinates, private briefs and raw chat stay out of the request. The synthetic demo adds simulated handoffs and votes. Administrators with save access can read private state.
 
-The initial delay is 120 active seconds. Time stops while the campaign is paused or nobody eligible is present. The call limit counts requests, not dollars. Configure spending limits separately at the Gateway.
+**What the model controls** · It proposes a permitted dilemma, a public dispatch and each player’s activity, patron and clue. The server validates the plan and owns the inventory, rewards and outcome. Fiction can be wrong. Follow the journal for actual requirements. Providence uses chat and existing items. The artwork illustrates the story setting. The mod does not generate railways, orchards or NPC towns.
 
-## Build and verify
+</details>
+
+<details>
+<summary><strong>Build, verify and contribute</strong></summary>
 
 ```sh
 ./gradlew build
@@ -84,8 +164,17 @@ bash scripts/create-test.sh
 bash scripts/cobble-test.sh
 ```
 
-For a single command with log checks, use `bash scripts/verify.sh`. Use a JDK 21 installation. The jar is written to `build/libs/`. Each server profile gets a separate test directory. The two helpers verify third-party downloads against pinned SHA-512 digests. For one optional, billable synthetic request run `./gradlew simulate --args=--live` with a server-side key.
+Run the full matrix with `bash scripts/verify.sh`. Each profile has a separate test directory. The helpers verify downloads against pinned SHA-512 digests. The jar lands in `build/libs/`. The optional `./gradlew simulate --args=--live` sends one billable Gateway request with a server-side key and local variables unset.
 
-## Design references
+**Design credits** · [Chronicle](https://github.com/Blunthorn-Modding/Chronicles) informed the finite event catalog. [Game Master Claude](https://github.com/Sstobo/Claude-Code-DND-Harness) informed deadlines and persistence. [StoryMC](https://github.com/canefe/StoryMC) illustrates the separation between narrative and game execution. Providence implements its own rules.
 
-[Chronicle](https://github.com/Blunthorn-Modding/Chronicles) informed the finite event catalog. [Game Master Claude](https://github.com/Sstobo/Claude-Code-DND-Harness) informed the deadline and persistence design. [StoryMC](https://github.com/canefe/StoryMC) illustrates the separation between narrative direction and Minecraft execution. Providence implements its own rules and uses these projects as design references. None is a runtime dependency.
+</details>
+
+---
+
+<p align="center">
+  <a href="docs/TESTING.md">Test evidence</a> &nbsp; · &nbsp;
+  <a href="CONTRIBUTING.md">Contributing</a> &nbsp; · &nbsp;
+  <a href="AGENTS.md">Agent guide</a> &nbsp; · &nbsp;
+  <a href="https://github.com/H-H-E/providence/issues">Report an issue</a>
+</p>
