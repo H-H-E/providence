@@ -9,6 +9,18 @@ Applies to this entire repository. Read the nearest more specific guide as well,
 - Follow the requested branch and delivery scope. Never force-push, overwrite someone else's changes or publish a release without authorization. Inspect staged files, including generated files, before pushing.
 - Prefer the smallest change that solves the problem. Reproduce a reported bug before fixing it when feasible.
 
+## Contribute without undoing someone else's work
+
+1. Before editing, identify the requested change and what must keep working. Check the relevant tests, docs, recent commits and PR discussions for earlier decisions and overlapping work. Keep original Providence as the default and `story/` optional. Routine fixes and additions within agreed boundaries can proceed.
+2. **Pause before making a shared decision on your own.** This includes deleting, reverting or replacing another contributor's work, changing defaults or shared architecture, breaking commands, saves or integrations, making an optional dependency mandatory, or resolving a conflict by discarding someone's intent. If ownership or agreement is unclear, pause the affected work before editing, even on a branch.
+3. Tell the human directing you which decision is at stake, who is affected, what would break and what reversible alternative exists. Link the relevant diff or discussion. Ask them to consult the affected contributors or responsible maintainers and bring back an explicit decision. If contributors are unavailable, ask the project maintainer to resolve it. Do not contact anyone on their behalf without permission.
+
+   > This change would replace [existing decision] and affect [people or systems]. We could keep both by [alternative]. Please check with [contributors or maintainers] and confirm which approach the team agreed to before I proceed.
+
+4. Wait for the operator to confirm the agreed scope or point to an existing human decision covering it. Silence, urgency, passing tests and a general request to merge do not settle a disputed design choice. Continue independent work while waiting. Record the decision and its rationale in the PR or commit.
+5. Keep changes small and reversible. For a selective merge, list what to keep and exclude, then inspect the full diff against the current target branch, especially deletions and renames. Port only the agreed pieces. If the target moves, recheck the diff and rerun affected tests. Pause again if new conflicts would change the agreement.
+6. Test the existing behavior alongside the new path. For `story/` changes, follow [the add-on guide](story/README.md) and verify original Providence still works without the add-on. Report what changed, what stayed intact, checks run, gaps and how to roll back your own change without removing others' work.
+
 ## Code map
 
 Paths below start at `src/main/java/dev/providence/`.
