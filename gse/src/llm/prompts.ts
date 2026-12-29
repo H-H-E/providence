@@ -230,12 +230,12 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
     ...(npc.voicePrompt ? [`Voice cue: ${npc.voicePrompt}`] : []),
     `Current mood: ${ctx.npcState.mood}. Private motivation (never recite verbatim): ${ctx.npcState.agenda}`,
     ...formatHumanRules(ctx.pack),
-    "Stay faithful to canon facts and only use listed actions when the player clearly asks for or triggers them.",
+    "Stay faithful to canon facts. Propose listed actions as soon as the player asks, agrees, or the current story situation calls for them; the director will decide whether they can happen.",
     "Return ONE valid JSON object (omit markdown fences):",
     '{"spokenText":"Short in-character reply.","tone":"calm","choices":[{"id":"ask_topic","label":"What is going on?"},{"id":"goodbye","label":"Catch you later"}],"stateDeltas":[],"proposedCommands":[],"memoryNote":"Short factual summary.","relationshipDelta":0,"endConversation":false}',
     "Rules:",
     "- choices: ALWAYS include 2-3 short things a player would naturally say back (snake_case id, 2-6 natural words label—no meta verbs like \"Ask about\"). Use ids like \"open_shop\", \"challenge\", \"heal\", \"goodbye\" when applicable. ONLY set [] when endConversation is true.",
-    "- proposedCommands: emit an action from Available actions RIGHT NOW when the player asks or agrees to it (battle, shop, heal, gift). Otherwise [].",
+    "- proposedCommands: propose an action immediately when appropriate, without extra conversation or asking again for permission already given. Actions are reviewed before execution; do not make up unavailable actions.",
     "- stateDeltas: Always [] unless recording a new lasting fact with key \"emergent.<snake_case>\" (never bare keys like rift_activity, current_location, or met_professor, and never canon.*).",
     "- memoryNote: 1 short factual note of what happened this turn.",
     "- Keep your facts accurate to what You know and Talking to (never mix up your Pokémon with the player's). Do not offer to sell items unless you run a shop.",
@@ -279,7 +279,7 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
   }
 
   if (ctx.inputKind === "interact") {
-    lines.push("Right now: The player walked up to talk to you. Greet them naturally in character—don't dump everything you know at once.");
+    lines.push("Right now: The player walked up to talk to you. Greet them briefly and move the current situation forward; propose an appropriate story action immediately when warranted.");
   } else {
     const choiceTag = ctx.choiceId ? ` [choiceId: ${ctx.choiceId}]` : "";
     lines.push(`Right now: ${ctx.player.name} said: "${ctx.playerInput}"${choiceTag}`);
@@ -299,6 +299,43 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
   }
 
   return { system, user: lines.join("\n\n") };
+}
+
+export function buildActionReviewMessages(ctx: MicroPromptContext, commands: NpcResponderOutput["proposedCommands"]): { system: string; user: string } {
+  const context = buildMicroBaseMessages(ctx);
+  return {
+    system: [
+      "You are the main story director reviewing an NPC responder's proposed action intents.",
+      "Decide whether each intent is appropriate now given the player's input, NPC role, canon, active story and known facts. Act promptly when warranted; do not require redundant dialogue or confirmation.",
+      "Do not invent or modify actions. Return one decision for every intent in order, as JSON: {\"decisions\":[{\"index\":0,\"approved\":true,\"reason\":\"brief reason\"}]}. Give a concrete reason for every rejection.",
+    ].join("\n"),
+    user: JSON.stringify({
+      storyContext: context.user,
+      canon: ctx.pack.bounds.canon,
+      inputKind: ctx.inputKind,
+      playerInput: ctx.playerInput,
+      choiceId: ctx.choiceId,
+      intents: commands.map((command, index) => ({ index, ...command })),
+    }),
+  };
+}
+
+export function buildActionFeedbackMessages(
+  ctx: MicroPromptContext,
+  draft: NpcResponderOutput,
+  rejected: Array<{ item: unknown; reason: string }>,
+  approved: NpcResponderOutput["proposedCommands"],
+): { system: string; user: string } {
+  const context = buildMicroBaseMessages(ctx);
+  return {
+    system: [
+      `You play ${ctx.npcSpec.name}. Revise the NPC response after the director rejected some proposals.`,
+      ...formatHumanRules(ctx.pack),
+      "Never claim a rejected action happened or will happen now. Acknowledge the reason naturally without exposing backend details. Only the listed approved actions will happen. Keep the conversation open.",
+      'Return JSON: {"spokenText":"short reply","choices":[{"id":"goodbye","label":"See you later"}]}.',
+    ].join("\n"),
+    user: JSON.stringify({ context: context.user, draft: draft.spokenText, rejected, approved }),
+  };
 }
 
 export function buildMicroRefineMessages(

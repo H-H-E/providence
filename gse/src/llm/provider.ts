@@ -4,11 +4,15 @@ import {
   NpcResponderOutputSchema,
   type MacroDirectorOutput,
   type NpcResponderOutput,
+  type ProposedCommand,
 } from "../schema/agent-io.js";
+import { z } from "zod";
 import type { LlmConfig, ModelSlotConfig } from "./config.js";
 import { MockDirector } from "./mock-director.js";
 import {
   buildMacroMessages,
+  buildActionReviewMessages,
+  buildActionFeedbackMessages,
   buildMicroBaseMessages,
   buildMicroRefineMessages,
   type MacroPromptContext,
@@ -380,6 +384,14 @@ export const MICRO_REFINE_TEXT_JSON_SCHEMA = {
   },
 };
 
+const ACTION_REVIEW_SCHEMA = z.object({
+  decisions: z.array(z.object({
+    index: z.number().int().nonnegative(),
+    approved: z.boolean(),
+    reason: z.string().trim().min(1).max(240),
+  })),
+});
+
 async function callJsonModel(
   slot: ModelSlotConfig,
   system: string,
@@ -529,7 +541,7 @@ export class LlmClient {
       return { output: this.mock.respondNpc(ctx), source: "mock" };
     }
 
-    if (!this.config.microRefine) {
+    if (!this.config.microRefine || baseOutput.proposedCommands.length > 0) {
       console.log(`[gse:llm] micro ok model=${this.config.micro.model} npc=${ctx.npcSpec.id} base=${baseMs}ms refine=off`);
       return { output: baseOutput, source: "llm" };
     }
@@ -557,6 +569,60 @@ export class LlmClient {
       );
       console.log(`[gse:llm] micro ok model=${this.config.micro.model} npc=${ctx.npcSpec.id} base=${baseMs}ms refine=fallback`);
       return { output: baseOutput, source: "llm" };
+    }
+  }
+
+  async reviewNpcActions(ctx: MicroPromptContext, commands: ProposedCommand[]): Promise<{
+    approved: ProposedCommand[];
+    rejected: Array<{ kind: "command"; item: ProposedCommand; reason: string }>;
+  }> {
+    if (commands.length === 0) return { approved: [], rejected: [] };
+    if (this.config.macro.provider === "mock") return { approved: commands, rejected: [] };
+    const { system, user } = buildActionReviewMessages(ctx, commands);
+    try {
+      const raw = await callJsonModel(this.config.macro, system, user, 400, this.config.macro.temperature ?? 0.2);
+      const { decisions } = ACTION_REVIEW_SCHEMA.parse(JSON.parse(extractJsonObject(raw)));
+      if (decisions.length !== commands.length || decisions.some((d, i) => d.index !== i)) {
+        throw new Error("Director must return one ordered decision per intent");
+      }
+      return {
+        approved: commands.filter((_, i) => decisions[i]!.approved),
+        rejected: commands.flatMap((item, i) => decisions[i]!.approved ? [] : [{
+          kind: "command" as const, item, reason: decisions[i]!.reason,
+        }]),
+      };
+    } catch (err) {
+      console.warn(`[gse:llm] action review failed (${this.config.macro.model}): ${err instanceof Error ? err.message : String(err)}`);
+      return {
+        approved: [],
+        rejected: commands.map((item) => ({ kind: "command", item, reason: "The story director could not review this action." })),
+      };
+    }
+  }
+
+  async respondToActionFeedback(
+    ctx: MicroPromptContext,
+    draft: NpcResponderOutput,
+    rejected: Array<{ item: unknown; reason: string }>,
+    approved: ProposedCommand[],
+  ): Promise<NpcResponderOutput> {
+    const fallback: NpcResponderOutput = {
+      ...draft,
+      spokenText: "I can't do all of that right now.",
+      choices: [{ id: "goodbye", label: "See you later" }],
+      memoryNote: `Spoke with ${ctx.player.name}; some proposed actions could not be completed.`,
+      relationshipDelta: 0,
+      endConversation: false,
+    };
+    if (this.config.micro.provider === "mock") return fallback;
+    const { system, user } = buildActionFeedbackMessages(ctx, draft, rejected, approved);
+    try {
+      const raw = await callJsonModel(this.config.micro, system, user, 220, this.config.micro.temperature ?? 0.55, MICRO_REFINE_JSON_SCHEMA);
+      const refined = MicroRefineOutputSchema.parse(normalizeMicroRefineOutput(JSON.parse(extractJsonObject(raw))));
+      return { ...fallback, spokenText: refined.spokenText, choices: refined.choices?.length ? refined.choices : fallback.choices };
+    } catch (err) {
+      console.warn(`[gse:llm] action feedback failed (${this.config.micro.model}): ${err instanceof Error ? err.message : String(err)}`);
+      return fallback;
     }
   }
 

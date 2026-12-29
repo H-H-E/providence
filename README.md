@@ -47,6 +47,8 @@ docker compose up --build
 ```
 Configure LLM keys (optional — defaults to offline deterministic `mock`) via `GSE_MACRO_PROVIDER`, `GSE_MICRO_PROVIDER`, `GSE_MACRO_MODEL`, `GSE_MICRO_MODEL`, and `AI_GATEWAY_API_KEY` (or provider-specific keys).
 
+NPC responders propose actions immediately when appropriate. The macro model reviews each intent, then the deterministic bounds guard checks approved actions; rejections are fed back to the responder before dialogue is shown. If director review fails, actions are rejected. With the mock director, review defers to the bounds guard. Dialogue polishing is off by default for faster responses; set `GSE_MICRO_REFINE=true` to enable it for turns without actions.
+
 ### 3. Build & test the NeoForge 1.21.1 mod
 Requires Java 21 on `JAVA_HOME`:
 ```sh

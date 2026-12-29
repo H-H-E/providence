@@ -42,7 +42,7 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   const microProvider = parseProvider(env.GSE_MICRO_PROVIDER, macroProvider);
   const embedProvider = parseProvider(env.GSE_EMBED_PROVIDER, "mock");
 
-  const refineRaw = (env.GSE_MICRO_REFINE ?? "true").trim().toLowerCase();
+  const refineRaw = (env.GSE_MICRO_REFINE ?? "false").trim().toLowerCase();
   const microRefine = refineRaw !== "false" && refineRaw !== "0";
 
   return {

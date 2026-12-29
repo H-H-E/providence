@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -77,6 +77,110 @@ describe("StoryPack validator", () => {
     const codes = new Set(report.errors.map((e) => e.code));
     expect(codes.has("UNKNOWN_OBJECTIVE_ZONE")).toBe(true);
     expect(codes.has("UNKNOWN_OBJECTIVE_ACTOR")).toBe(true);
+  });
+});
+
+describe("NPC action review", () => {
+  it("serializes turns for the same NPC while model review is in flight", async () => {
+    const pack = loadStoryPack(AMBER_VALE_PATH);
+    const db = new GseDatabase(":memory:");
+    const llm = new LlmClient(loadLlmConfig({}));
+    const engine = new StoryEngine(pack, db, llm);
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    const bonds: number[] = [];
+    vi.spyOn(llm, "runMicro").mockImplementation(async (ctx) => {
+      bonds.push(ctx.relationship);
+      if (bonds.length === 1) await waiting;
+      return {
+        source: "mock",
+        output: {
+          spokenText: "Hello.", tone: "calm", choices: [], stateDeltas: [], proposedCommands: [],
+          memoryNote: "Spoke with Ash.", relationshipDelta: 1, endConversation: false,
+        },
+      };
+    });
+    const event = {
+      type: "event" as const, eventId: "turn", eventType: "dialogue.free_text", timestamp: Date.now(),
+      playerId: "p1", playerName: "Ash", actorId: "mart_clerk_tessa",
+      nearbyPlayerIds: [], payload: { text: "Hello" },
+    };
+    try {
+      const first = engine.handleEvent(event);
+      const second = engine.handleEvent({ ...event, eventId: "turn2" });
+      expect(bonds).toEqual([0]);
+      release();
+      await Promise.all([first, second]);
+      expect(bonds).toEqual([0, 1]);
+    } finally {
+      release();
+      db.close();
+    }
+  });
+
+  it.each([
+    { name: "approved", decision: { index: 0, approved: true, reason: "The player requested it." }, active: true, reason: "" },
+    { name: "director rejection", decision: { index: 0, approved: false, reason: "The shop is closed for the story." }, active: true, reason: "The shop is closed for the story." },
+    { name: "guard rejection", decision: { index: 0, approved: true, reason: "The player requested it." }, active: false, reason: "not active/allowed" },
+    { name: "invalid director response", decision: { index: 1, approved: true, reason: "Yes." }, active: true, reason: "could not review" },
+  ])("handles $name before emitting dialogue or actions", async ({ decision, active, reason }) => {
+    const pack = loadStoryPack(AMBER_VALE_PATH);
+    const db = new GseDatabase(":memory:");
+    const config = loadLlmConfig({});
+    const llm = new LlmClient({
+      ...config,
+      macro: { provider: "openai", model: "director", timeoutMs: 5000 },
+      micro: { provider: "openai", model: "responder", timeoutMs: 5000 },
+      microRefine: true,
+    });
+    const engine = new StoryEngine(pack, db, llm);
+    engine.capabilities.registerFromHello(active ? CORE_CAPABILITIES : CORE_CAPABILITIES.filter((c) => c.id !== "shop:open_shop"), []);
+    const emitted: Array<{ capability: string; params: Record<string, unknown> }> = [];
+    engine.addSink((cmd) => emitted.push(cmd));
+    const requests: Array<{ model: string; messages: Array<{ role: string; content: string }> }> = [];
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as typeof requests[number];
+      requests.push(request);
+      const content = requests.length === 1
+        ? {
+            spokenText: "Here's my shop.", tone: "warm", choices: [], endConversation: true,
+            proposedCommands: [{ capability: "shop:open_shop", params: {} }],
+            stateDeltas: [{ scope: "player", key: "emergent.opened_shop", op: "set", value: true }],
+            memoryNote: "Opened the shop.", relationshipDelta: 1,
+          }
+        : requests.length === 2
+          ? { decisions: [decision] }
+          : { spokenText: "I can't open it right now.", choices: [{ id: "goodbye", label: "See you" }] };
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await engine.handleEvent({
+        type: "event", eventId: "shop", eventType: "dialogue.free_text", timestamp: Date.now(),
+        playerId: "p1", playerName: "Ash", actorId: "mart_clerk_tessa",
+        nearbyPlayerIds: [], payload: { text: "I'd like to shop." },
+      });
+      expect(requests[0]?.model).toBe("responder");
+      expect(requests[1]?.model).toBe("director");
+      expect(requests[1]?.messages[1]?.content).toContain("shop:open_shop");
+      if (!reason) {
+        expect(requests).toHaveLength(2);
+        expect(emitted.some((c) => c.capability === "shop:open_shop")).toBe(true);
+        expect(db.getFact("player:p1", "emergent.opened_shop")?.value).toBe(true);
+      } else {
+        expect(requests).toHaveLength(3);
+        expect(requests[2]?.model).toBe("responder");
+        expect(requests[2]?.messages[1]?.content).toContain(reason);
+        expect(emitted.some((c) => c.capability === "shop:open_shop")).toBe(false);
+        expect(emitted.some((c) => c.capability === "core:dialogue_close")).toBe(false);
+        expect(emitted.find((c) => c.capability === "core:dialogue_update")?.params.text).toBe("I can't open it right now.");
+        expect(db.getFact("player:p1", "emergent.opened_shop")).toBeNull();
+        expect(engine.auditLog.at(-1)?.rejected?.some((r) => r.reason.includes(reason))).toBe(true);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      db.close();
+    }
   });
 });
 

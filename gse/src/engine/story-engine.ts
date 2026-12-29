@@ -85,7 +85,7 @@ export class StoryEngine {
   private readonly castMap: Map<string, CastMember>;
   private readonly zoneMap: Map<string, StoryPack["zones"][number]>;
   private readonly sinks = new Set<CommandSink>();
-  private readonly inFlightNpcs = new Set<string>();
+  private readonly npcTurnTails = new Map<string, Promise<void>>();
   private worldId = "default";
   private macroInFlight = false;
   private lastMacroPromise: Promise<void> | null = null;
@@ -698,6 +698,27 @@ export class StoryEngine {
     choiceId: string | undefined,
     nearbyPlayerIds: string[],
   ): Promise<void> {
+    const previous = this.npcTurnTails.get(actorId);
+    let release!: () => void;
+    const tail = new Promise<void>((resolve) => { release = resolve; });
+    this.npcTurnTails.set(actorId, tail);
+    try {
+      if (previous) await previous;
+      await this.handleNpcTurnSerial(player, actorId, inputKind, playerInput, choiceId, nearbyPlayerIds);
+    } finally {
+      if (this.npcTurnTails.get(actorId) === tail) this.npcTurnTails.delete(actorId);
+      release();
+    }
+  }
+
+  private async handleNpcTurnSerial(
+    player: PlayerThreadRow,
+    actorId: string,
+    inputKind: "interact" | "choice" | "free_text",
+    playerInput: string,
+    choiceId: string | undefined,
+    nearbyPlayerIds: string[],
+  ): Promise<void> {
     const npcSpec = this.castMap.get(actorId);
     const npcState = this.db.getNpc(actorId);
     if (!npcSpec || !npcState) {
@@ -735,10 +756,11 @@ export class StoryEngine {
       return;
     }
 
-    if (this.inFlightNpcs.has(actorId) && inputKind === "interact") return;
-    this.inFlightNpcs.add(actorId);
-    try {
     await this.responderPool.run(async () => {
+      const currentPlayer = this.db.getPlayer(player.playerId);
+      if (currentPlayer) Object.assign(player, currentPlayer);
+      const currentNpc = this.db.getNpc(actorId);
+      if (currentNpc) Object.assign(npcState, currentNpc);
       const activeNodes = this.getActiveNodes();
       const queryText = `${npcSpec.name} ${playerInput} ${activeNodes.map((n) => n.title).join(" ")}`;
       const npcMemory = this.retriever.searchNpcMemory(actorId, queryText, 8);
@@ -755,7 +777,7 @@ export class StoryEngine {
 
       if (inputKind === "interact") await this.refreshParty(player);
       const partyStatus = this.partyStatusOf(player);
-      const { output, source } = await this.llm.runMicro({
+      const microContext = {
         partyStatus,
         pack: this.pack,
         npcSpec,
@@ -770,23 +792,38 @@ export class StoryEngine {
         worldFacts,
         capabilities: this.capabilities.promptCatalog(),
         relationship,
-      });
+      };
+      const { output: draft, source } = await this.llm.runMicro(microContext);
 
       const beatBucket = `beat:${activeNodes[0]?.id ?? "free"}`;
       const maxPartyLevel = player.party.reduce((m, p) => Math.max(m, p.level), 0);
-      const hydratedCommands = hydrateNpcCommands(npcSpec, player, output.proposedCommands);
+      const review = await this.llm.reviewNpcActions(microContext, draft.proposedCommands);
+      const hydrationRejected: typeof review.rejected = [];
+      const hydratedCommands = review.approved.flatMap((command) => {
+        const hydrated = hydrateNpcCommands(npcSpec, player, [command]);
+        if (hydrated.length === 0) {
+          hydrationRejected.push({ kind: "command", item: command, reason: "This NPC cannot perform that action." });
+        }
+        return hydrated;
+      });
       const guarded = this.guard.validate({
         beatBucket,
         playerId: player.playerId,
         maxPartyLevel: maxPartyLevel || undefined,
         partyStatus,
         activeNodes,
-        deltas: output.stateDeltas,
+        deltas: draft.stateDeltas,
         commands: hydratedCommands,
       });
+      const rejected = [...review.rejected, ...hydrationRejected, ...guarded.rejected];
+      const output = rejected.length > 0
+        ? await this.llm.respondToActionFeedback(microContext, draft, rejected, guarded.approvedCommands)
+        : draft;
 
       this.db.transaction(() => {
-        this.applyStateDeltas(guarded.approvedDeltas, player.playerId);
+        if (!rejected.some((r) => r.kind === "command")) {
+          this.applyStateDeltas(guarded.approvedDeltas, player.playerId);
+        }
         const freshNpc = this.db.getNpc(actorId)!;
         const nextRel = Math.max(-5, Math.min(10, (freshNpc.relationships[player.playerId] ?? 0) + output.relationshipDelta));
         freshNpc.relationships[player.playerId] = nextRel;
@@ -803,7 +840,7 @@ export class StoryEngine {
         timestamp: Date.now(),
         source: "micro",
         summary: `[${source}] ${actorId} <-> ${player.name}: "${output.spokenText.slice(0, 72)}"`,
-        rejected: guarded.rejected.map((r) => ({ kind: r.kind, reason: r.reason })),
+        rejected: rejected.map((r) => ({ kind: r.kind, reason: r.reason })),
       });
 
       // Dispatch dialogue UI first, then approved side-effect commands
@@ -871,9 +908,6 @@ export class StoryEngine {
       this.evaluateTransitions(player.playerId);
       this.syncJournal(player.playerId);
     });
-    } finally {
-      this.inFlightNpcs.delete(actorId);
-    }
   }
 
   /** Evaluates deterministic outcome predicates on active nodes and advances the plot graph. */
