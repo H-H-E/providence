@@ -56,3 +56,14 @@ Noura matches her sister's freight manifest against Tarek's half tickets. Twelve
 Noura needs Salma's discharge list to identify the children and learn how long the ward can hold. Tarek needs Idris's pump measurements to work out what the bridge can carry. Removing the casing makes room for six children. The vote goes 3–1 for all twelve. Their families spend the night bailing out the clinic. A tie sends six children beside a dismantled pump.
 
 With any one witness absent only one exchange completes. With any one proof withheld the ballot stays locked. Create substitutes a cogwheel for iron. Cobblemon substitutes an Electric-type capture for the water test. These are simulation results. Headless Minecraft tests separately exercise the adapter with a loopback server.
+
+## In-game validation with MCP
+
+Dev client/server runs include [MCPFabric](https://modrinth.com/mod/mcpfabric) as a `localRuntime` dependency in both the root and `story/` builds (it is never bundled in a release jar). It embeds a loopback HTTP bridge inside the game so an AI agent can inspect the world, screenshots, screens and chat while validating UI or behaviour in a real client.
+
+```sh
+./gradlew -p story runClient        # or ./gradlew runClient for the original mod
+npx -y mcpfabric-mcp-server         # MCP server (stdio); reads ~/.mcpfabric/bridge.json
+```
+
+On first launch the mod writes `config/mcpfabric.config.json` in the run directory (`story/run/config/...` or `run/config/...`); the token is not printed, and the address plus token go to `~/.mcpfabric/bridge.json` while the game runs, so the MCP server needs no extra configuration. Keep `host` on `127.0.0.1` and `requireAuth` true. Trim the tool list with `MCPFABRIC_TOOLSETS` (for example `play,devtools`, or `readonly` for read-only checks); `enableDevTools` and `enableUiControl` are off by default. The headless `runGameTestServer` path remains the automated check.

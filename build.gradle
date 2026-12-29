@@ -6,6 +6,24 @@ version = '1.1.0'
 group = 'dev.providence'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = 'https://api.modrinth.com/maven'
+            }
+        }
+        filter { includeGroup 'maven.modrinth' }
+    }
+    mavenCentral()
+}
+
+configurations {
+    localRuntime
+    runtimeClasspath.extendsFrom localRuntime
+}
+
 neoForge {
     version = '21.1.269'
     runs {
@@ -58,6 +76,8 @@ tasks.named('jar') {
 dependencies {
     // Minecraft provides Gson at runtime. The standalone simulator needs its own classpath.
     testImplementation 'com.google.code.gson:gson:2.10.1'
+    // Dev-only in-game MCP bridge for client/server validation (never bundled in the release jar).
+    localRuntime 'maven.modrinth:mcpfabric:1.2.0+1.21.1-neoforge'
 }
 
 tasks.register('demo', JavaExec) {

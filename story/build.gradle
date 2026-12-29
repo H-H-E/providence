@@ -5,9 +5,33 @@ plugins {
 version = '1.0.0'
 group = 'dev.providence.story'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = 'https://api.modrinth.com/maven'
+            }
+        }
+        filter { includeGroup 'maven.modrinth' }
+    }
+    mavenCentral()
+}
+
+configurations {
+    localRuntime
+    runtimeClasspath.extendsFrom localRuntime
+}
+
 neoForge {
     version = '21.1.269'
     runs {
+        client { client() }
+        server {
+            server()
+            programArgument '--nogui'
+        }
         gameTestServer {
             type = 'gameTestServer'
             def cobble = providers.gradleProperty('requireCobblemon').getOrElse('false').toBoolean()
@@ -24,6 +48,8 @@ dependencies {
     // Shared with the root project's pinned integration-test dependencies.
     compileOnly files('../run-tests/combined/mods/cobblemon-1.8.4.jar')
     compileOnly fileTree('build/kotlin') { include '*.jar' }
+    // Dev-only in-game MCP bridge for client/server validation (never bundled in the release jar).
+    localRuntime 'maven.modrinth:mcpfabric:1.2.0+1.21.1-neoforge'
 }
 tasks.register('extractKotlin', Copy) {
     from { zipTree(file('../run-tests/combined/mods/kotlinforforge-5.14.0.jar')) }
