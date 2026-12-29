@@ -24,13 +24,13 @@ Paths below start at `src/main/java/dev/providence/`.
 | Settings.java | Bounded server settings and safe offline defaults |
 | CouncilGameTest.java | Development-only NeoForge integration test, excluded from the release jar |
 
-The reproducible season runner lives under `src/test/java/dev/providence/core/`. Keep the core independent of Minecraft classes so a simulation and a live world run the same rules.
+The reproducible season runner lives under `src/test/java/dev/providence/core/`. See [local demo instructions](docs/LOCAL-DEMO.md) for synthetic command agents, HTTP inference and six-session replays. Keep the core independent of Minecraft classes so a simulation and a live world run the same rules.
 
 ## Invariants
 
 1. The server owns player identity, eligibility, inventory, rewards, deadlines and outcomes. Advance them on the server thread. Never block a tick for network I/O. A worker receives a detached Frame. Recheck participants and current state before applying its answer.
 2. Only opted-in players contribute signals. Keep names, coordinates, UUIDs, raw chat, private clues and keys outside model context. Use per-request aliases. Send private messages to the intended player only. Do not print response bodies or headers on failure.
-3. The model may select a legal dilemma, roles, patrons and plain prose. Never interpret prose as commands, selectors, NBT, links or executable components. Reject unknown keys, missing participants, invalid roles and impossible dependencies. Keep timeouts, daily caps and an offline path.
+3. The model may select a legal dilemma, roles, patrons and plain prose. Never interpret prose as commands, selectors, NBT, links or executable components. Reject unknown keys, missing participants, invalid roles and impossible dependencies. Local HTTP must stay on loopback and receive no Gateway token. Command agents belong only in the demo harness. Keep timeouts, daily caps and an offline path.
 4. Keep proposals, transfers and claims idempotent. Check the item, quantity, free slot, distance, dimension and consent before mutating the inventory. Mark the ledger dirty for durable changes. Repeated actions must conserve items and credits.
 5. Keep serialized identifiers stable. Add a tested migration for breaking changes. Never test on a user's world. Keep dedicated server code free of client classes. Gate optional mod features on runtime availability.
 6. Preserve player agency. No forced PvP, sabotage, block destruction, fabricated accusations, arbitrary item grants or NPC claims that silently become server facts. Use bounded rewards and let players decline.

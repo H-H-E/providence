@@ -1,0 +1,290 @@
+[
+  {
+    "plan": {
+      "story": "RAIL",
+      "hook": "Public dispatch: last carriage before winter; orchard and rail notes unmatched.",
+      "briefs": {
+        "P0": {
+          "task": "MERCHANT",
+          "patron": "COMMONS",
+          "secret": "Your brass-tagged orchard crate matches a rail axle; Commons needs your ledger to free them."
+        },
+        "P1": {
+          "task": "SCOUT",
+          "patron": "GUILD",
+          "secret": "Your field note shows a rusted pipe under the rail bed; the merchant's tag ties it to orchard."
+        },
+        "P2": {
+          "task": "ENGINEER",
+          "patron": "GUILD",
+          "secret": "Your pump diagram's missing intake line matches the builder's culvert survey; Guild gets rail."
+        },
+        "P3": {
+          "task": "BUILDER",
+          "patron": "COMMONS",
+          "secret": "Your culvert survey hides a brick chamber under the orchard siding; Commons can time carriage."
+        }
+      }
+    },
+    "votes": {
+      "Sami": "GUILD",
+      "Noura": "COMMONS",
+      "Mariam": "COMMONS",
+      "Tarek": "COMMONS"
+    },
+    "outcome": "Bring families home",
+    "credits": [
+      2,
+      3,
+      3,
+      2
+    ],
+    "trust": [
+      0,
+      0,
+      0,
+      2,
+      3,
+      2
+    ]
+  },
+  {
+    "plan": {
+      "story": "COPPER",
+      "hook": "A passenger brings a copper clapper etched with an orchard leaf after the families came home.",
+      "briefs": {
+        "P0": {
+          "task": "SCOUT",
+          "patron": "COMMONS",
+          "secret": "You defied your Guild patron to keep the iron, and its stamp matches the clapper."
+        },
+        "P1": {
+          "task": "BUILDER",
+          "patron": "GUILD",
+          "secret": "Your culvert survey shows a brick chamber under the orchard siding fed by a buried pipe."
+        },
+        "P2": {
+          "task": "ENGINEER",
+          "patron": "GUILD",
+          "secret": "Your pump diagram links the orchard to the railway, and the clapper fits a storm bell."
+        },
+        "P3": {
+          "task": "MERCHANT",
+          "patron": "COMMONS",
+          "secret": "Your receipt proves the iron given to the scout was meant for the foundry pump."
+        }
+      }
+    },
+    "votes": {
+      "Sami": "GUILD",
+      "Noura": "GUILD",
+      "Mariam": "COMMONS",
+      "Tarek": "COMMONS"
+    },
+    "outcome": "Truce",
+    "credits": [
+      4,
+      7,
+      5,
+      4
+    ],
+    "trust": [
+      2,
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  {
+    "plan": {
+      "story": "KINETIC",
+      "hook": "After the bell metal truce, the clapper proves to be a pump valve, not a bell part, and the canal thaw leaves one line.",
+      "briefs": {
+        "P0": {
+          "task": "SCOUT",
+          "patron": "COMMONS",
+          "secret": "The engineer handed you the copper clapper, and its orchard leaf matches the builder's brick chamber."
+        },
+        "P1": {
+          "task": "BUILDER",
+          "patron": "GUILD",
+          "secret": "Your brick chamber under the orchard siding needs the scout's clapper to size its valve seat."
+        },
+        "P2": {
+          "task": "ENGINEER",
+          "patron": "COMMONS",
+          "secret": "Your pump diagram needs the builder's chamber depth to set the clapper before the thaw."
+        }
+      }
+    },
+    "votes": {
+      "Sami": "COMMONS",
+      "Mariam": "GUILD",
+      "Tarek": "COMMONS"
+    },
+    "outcome": "Pump water uphill",
+    "credits": [
+      11,
+      7,
+      7,
+      11
+    ],
+    "trust": [
+      2,
+      0,
+      4,
+      2,
+      3,
+      5
+    ]
+  },
+  {
+    "plan": {
+      "story": "HARVEST",
+      "hook": "After the hospital water road, a merchant returns with a lien on four shafts as the mill wants grain.",
+      "briefs": {
+        "P0": {
+          "task": "MERCHANT",
+          "patron": "GUILD",
+          "secret": "Your ledger lists the builder's four shafts as collateral and the clapper valve pledged with them."
+        },
+        "P1": {
+          "task": "ENGINEER",
+          "patron": "COMMONS",
+          "secret": "Your pump diagram shows the clapper valve sits in the hospital water road through those four shafts."
+        },
+        "P2": {
+          "task": "BUILDER",
+          "patron": "GUILD",
+          "secret": "Your shaft survey marks the four shafts given by the scout and one valve seat."
+        },
+        "P3": {
+          "task": "SCOUT",
+          "patron": "COMMONS",
+          "secret": "Your field notes show the water road crosses the builder's four shafts toward the orchard railway pump."
+        }
+      }
+    },
+    "votes": {
+      "Sami": "COMMONS",
+      "Noura": "GUILD",
+      "Mariam": "COMMONS",
+      "Tarek": "COMMONS"
+    },
+    "outcome": "Keep a seed bank",
+    "credits": [
+      14,
+      9,
+      9,
+      14
+    ],
+    "trust": [
+      2,
+      2,
+      6,
+      3,
+      3,
+      7
+    ]
+  },
+  {
+    "plan": {
+      "story": "ARCHIVE",
+      "hook": "A ferryman recovered a soaked debt book that may name who first pledged the four shafts.",
+      "briefs": {
+        "P0": {
+          "task": "MERCHANT",
+          "patron": "COMMONS",
+          "secret": "You opposed the seed bank, yet your twelve-wheat receipt carries the same page as the first shaft pledge."
+        },
+        "P1": {
+          "task": "BUILDER",
+          "patron": "GUILD",
+          "secret": "You backed the seed bank and first pledged the four shafts to fund the hospital water road."
+        },
+        "P2": {
+          "task": "SCOUT",
+          "patron": "COMMONS",
+          "secret": "Your field notes date that pledge before the lamp appeared and mark the clapper valve."
+        },
+        "P3": {
+          "task": "ENGINEER",
+          "patron": "GUILD",
+          "secret": "Your pump diagram links orchard and railway, and the clapper valve still feeds the hospital."
+        }
+      }
+    },
+    "votes": {
+      "Sami": "GUILD",
+      "Noura": "GUILD",
+      "Mariam": "GUILD",
+      "Tarek": "COMMONS"
+    },
+    "outcome": "Preserve the contracts",
+    "credits": [
+      17,
+      19,
+      16,
+      16
+    ],
+    "trust": [
+      4,
+      4,
+      6,
+      7,
+      3,
+      7
+    ]
+  },
+  {
+    "plan": {
+      "story": "LIGHT",
+      "hook": "With the drowned ledger contracts preserved, the abandoned shaft lamp bears the first brass tag and a travelling nursery waits in the empty carriage.",
+      "briefs": {
+        "P0": {
+          "task": "MERCHANT",
+          "patron": "GUILD",
+          "secret": "You kept the first brass tag from the orchard crate and your paper names the travelling nursery charter."
+        },
+        "P1": {
+          "task": "SCOUT",
+          "patron": "COMMONS",
+          "secret": "You alone wanted the record public and your field notes show the lamp shaft meets the buried orchard-railway pump."
+        },
+        "P2": {
+          "task": "BUILDER",
+          "patron": "COMMONS",
+          "secret": "The merchant's paper fits your carriage nursery and its margin sketch matches the lamp bracket."
+        },
+        "P3": {
+          "task": "ENGINEER",
+          "patron": "GUILD",
+          "secret": "Your pump diagram shows the lamp base threads onto the buried pump valve so reopening the pit floods the nursery route."
+        }
+      }
+    },
+    "votes": {
+      "Sami": "COMMONS",
+      "Noura": "COMMONS",
+      "Mariam": "COMMONS",
+      "Tarek": "COMMONS"
+    },
+    "outcome": "Chart a safe passage",
+    "credits": [
+      19,
+      24,
+      19,
+      19
+    ],
+    "trust": [
+      7,
+      6,
+      8,
+      9,
+      5,
+      9
+    ]
+  }
+]

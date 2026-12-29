@@ -127,7 +127,7 @@ public final class Providence {
             this.server = server;
             ledger = Ledger.get(server);
             world = ledger.world;
-            LOG.info("Providence loaded • Create={} • Gateway key configured={}",create,dm.connected());
+            LOG.info("Providence loaded • Create={} • director={} configured={}",create,dm.source(),dm.connected());
         }
         List<UUID> players() {
             return server.getPlayerList().getPlayers().stream().filter(p -> !p.isSpectator() && !(p instanceof FakePlayer))
@@ -166,20 +166,20 @@ public final class Providence {
                 retryAt = world.clock + 60;
                 try {
                     pending = dm.plan(cast.frame());
-                    return "DeepSeek is drafting the charter.";
-                } catch (RuntimeException ignored) { LOG.warn("Providence could not start a Gateway request."); }
+                    return dm.source()+" is drafting the charter.";
+                } catch (RuntimeException ignored) { LOG.warn("Providence could not start a director request."); }
             }
             return fallback();
         }
         String fallback() {
             if (settings.fallback()) {
-                publish(Director.local(cast.frame()),"local");
-                return "Local charter issued.";
+                publish(Director.local(cast.frame()),"built-in");
+                return "Built-in charter issued.";
             }
             world.nextAt = world.clock + 300;
-            world.lastMode = "Gateway unavailable";
+            world.lastMode = "Director unavailable";
             cast = null;
-            return "Gateway unavailable. Fallback disabled.";
+            return "Director unavailable. Fallback disabled.";
         }
         void publish(Plan plan, String mode) {
             world.start(cast,plan,mode,settings.duration());
@@ -195,11 +195,11 @@ public final class Providence {
             Plan plan;
             try { plan = job.join(); }
             catch (RuntimeException ignored) {
-                LOG.warn("Providence Gateway plan unavailable or rejected. No generated text logged.");
+                LOG.warn("Providence director plan unavailable or rejected. No generated text logged.");
                 fallback();
                 return;
             }
-            publish(plan,"DeepSeek");
+            publish(plan,dm.source());
         }
         void step() {
             if (world.paused) return;

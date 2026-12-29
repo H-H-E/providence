@@ -20,6 +20,10 @@ The three runs use isolated worlds at `run-tests/base/`, `run-tests/create/` and
 
 The simulation and GameTest require no paid credentials. Do not connect a development server to production saves. The game test uses simulated players with in-memory network channels. A real client is still needed for visual review.
 
+## Bring your own director
+
+Start with the [six-session demo](docs/LOCAL-DEMO.md). Run `./gradlew demo --args="--agent python3 scripts/example_agent.py"` and then replay `build/demo/plans.json`. Use `-PdemoTape=build/demo/plans.json` with the combined test script to verify the same actions on NeoForge. Keep generated journals and private clues from actual users out of Git.
+
 ## Choose the right test
 
 | Change | Run | Inspect |
@@ -29,7 +33,7 @@ The simulation and GameTest require no paid credentials. Do not connect a develo
 | Commands, world state, events, inventory | All three server configurations above | Test count, successful server exit, inventory counts and NBT round trip |
 | Create integration | `bash scripts/create-test.sh` | The log must show Create loaded and the KINETIC charter exercised |
 | Investigations or Cobblemon | `bash scripts/cobble-test.sh` | Both investigators meet, use the correct registered items and finish at a lit campfire |
-| Packaging | `./gradlew build` then `jar tf build/libs/providence-1.0.0.jar` | Metadata present, no tests, saves, keys or third-party jars |
+| Packaging | `./gradlew build` then `jar tf build/libs/providence-1.1.0.jar` | Metadata present, no tests, saves, keys or third-party jars |
 | Wording or chat UI | Two clients on a disposable world | Compare journal text, buttons, focus, wrapping and privacy |
 
 For the optional real-model check, provide `AI_GATEWAY_API_KEY` through a trusted process environment, then run `./gradlew simulate --args=--live`. This sends one synthetic request and can incur a charge. Keep live tests outside public CI. Report whether the run used a fixture or a real response.

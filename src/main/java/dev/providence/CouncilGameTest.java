@@ -57,6 +57,11 @@ public class CouncilGameTest {
 
     @GameTest(template="council",timeoutTicks=160)
     public static void tradeAndVote(GameTestHelper h) {
+        String tape = System.getProperty("providence.demoTape");
+        if (tape != null) {
+            replay(h,java.nio.file.Path.of(tape));
+            return;
+        }
         ServerLevel level = h.getLevel();
         Ledger ledger = Ledger.get(level.getServer());
         Campaign w = ledger.world;
@@ -159,5 +164,91 @@ public class CouncilGameTest {
                 level.getServer().getPlayerList().remove(p);
             }
         }
+    }
+
+    private static final String[] names={"Sami","Noura","Mariam","Tarek"};
+    private static UUID uid(int i){return new UUID(1234567,i+1);}
+    private static void supply(ServerPlayer p, Story s){
+        p.getInventory().setItem(0,new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(s.cargo)),s.amount));
+    }
+    private record Round(Plan plan, Map<String,Side> votes, String outcome, List<Integer> credits, List<Integer> trust) {}
+
+    private static void replay(GameTestHelper h, java.nio.file.Path tapePath) {
+        Round[] tape;
+        try {
+            tape=new com.google.gson.Gson().fromJson(java.nio.file.Files.readString(tapePath),Round[].class);
+        } catch(java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        h.assertTrue(tape.length==6,"Expected six councils");
+        int[][] gifts={{1,3},{0,3},{3,2},{2,1},{1,2},{0,1}};
+        Skill[] roles={Skill.ENGINEER,Skill.MERCHANT,Skill.BUILDER,Skill.SCOUT};
+        var l=h.getLevel();
+        var players=l.getServer().getPlayerList();
+        var pos=h.absolutePos(new BlockPos(1,2,1));
+        var ledger=Ledger.get(l.getServer());
+        var w=ledger.world;
+        var kit=new Trails.Kit(true,true);
+        h.assertTrue(ModList.get().isLoaded("create")&&ModList.get().isLoaded("cobblemon"),"missing mods");
+        h.assertTrue(w.serial==0,"Use a clean world");
+        var p=new ServerPlayer[4];
+        h.spawn(net.minecraft.world.entity.EntityType.VILLAGER,new BlockPos(2,2,1));
+        h.setBlock(new BlockPos(2,2,2),net.minecraft.world.level.block.Blocks.CAMPFIRE);
+        try {
+            for(int i=0;i<4;i++){
+                p[i]=connect(l,new GameProfile(uid(i),names[i]),pos);
+                for(int j=0;j<12;j++) w.observe(uid(i),roles[i]);
+            }
+            for(int n=1;n<=6;n++){
+                if(n==3){players.remove(p[1]);p[1]=null;}
+                if(n==4)p[1]=connect(l,new GameProfile(uid(1),names[1]),pos);
+                var online=Arrays.stream(p).filter(Objects::nonNull).map(ServerPlayer::getUUID).toList();
+                var cast=w.cast(online,true).orElseThrow();
+                Round recorded=tape[n-1];
+                var plan=recorded.plan();
+                int[] gift=gifts[n-1];
+                w.start(cast,plan,"Replay",600);
+                for(int i=0;i<4;i++)if(p[i]!=null){
+                    var part=w.part(uid(i));
+                    var vote=recorded.votes().get(names[i]);
+                    if(i==gift[0]){
+                        int j=gift[1];
+                        supply(p[i],plan.story());
+                        run(p[i],"pv deliver "+names[j]);
+                        h.assertTrue(part.delivered&&p[i].getMainHandItem().isEmpty(),"failed transfer");
+                    }else for(int k=0;k<part.required;k++) w.observe(uid(i),part.brief.task());
+                    run(p[i],"pv vote "+vote.name().toLowerCase(Locale.ROOT));
+                    h.assertTrue(part.vote==vote,"vote failed");
+                }
+                var end=w.tick(180);
+                h.assertTrue(end.outcome().equals(recorded.outcome()),"wrong outcome");
+                if(n==1)for(int i=0;i<4;i++){
+                    var path=i%2==0?Trails.Path.RAIL:Trails.Path.ORCHARD;
+                    run(p[i],"pv trail "+path.name().toLowerCase(Locale.ROOT));
+                    hold(p[i],kit.sample(path));run(p[i],"pv inspect");
+                    h.assertTrue(w.trails.notes.get(uid(i)).sample,"failed inspection");
+                }
+                if(n>=2&&n<=5){
+                    int a=n<4?0:2,b=n<4?3:1;
+                    if(n%2==1){
+                        hold(p[a],kit.tool(Trails.Path.RAIL,w.decision));
+                        hold(p[b],kit.tool(Trails.Path.ORCHARD,w.decision));
+                    }
+                    run(p[a],"pv link "+names[b]);run(p[b],"pv link "+names[a]);
+                }
+                if(n==2||n==5||n==6){supply(p[1],plan.story());run(p[1],"pv sell");}
+                for(int i=0;i<180;i++)w.tick(180);
+                var copy = new Ledger(ledger.save(new CompoundTag(),l.registryAccess()),l.registryAccess()).world;
+                h.assertTrue(copy.trails.completions==(n<3?0:n<5?2:4),"trail mismatch");
+                int pair=0;
+                for(int i=0;i<4;i++){
+                    h.assertTrue(copy.profile(uid(i)).credits==recorded.credits().get(i),"credit mismatch "+names[i]+" in "+n);
+                    for(int j=i+1;j<4;j++)
+                        h.assertTrue(copy.bond(uid(i),uid(j)).trust()==recorded.trust().get(pair++),"trust mismatch");
+                }
+                Providence.LOG.info("REPLAY {} • {} players • {}",end.summary(),online.size(),copy.trails.context());
+            }
+            h.succeed();
+        }finally{for(var player:p)if(player!=null)players.remove(player);}
     }
 }

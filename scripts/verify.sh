@@ -2,7 +2,7 @@
 # Build and exercise all three isolated stacks. Fail if a test silently goes missing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unset AI_GATEWAY_API_KEY
+unset AI_GATEWAY_API_KEY PROVIDENCE_LOCAL_PORT PROVIDENCE_LOCAL_MODEL
 mkdir -p build/verification
 verify_stack() {
     local profile=$1 log=build/verification/$1.log
@@ -19,7 +19,7 @@ grep -Fq 'PASS •' build/verification/base.log
 grep -Fq 'Create=false' build/verification/base.log
 grep -Fq 'Create=true' build/verification/create.log
 grep -Fq 'Cobblemon=true' build/verification/combined.log
-jar tf build/libs/providence-1.0.0.jar >build/verification/contents.txt
+jar tf build/libs/providence-1.1.0.jar >build/verification/contents.txt
 grep -Fxq 'META-INF/neoforge.mods.toml' build/verification/contents.txt
 if grep -E 'CouncilGameTest|Simulation|council.nbt|\.jar$' build/verification/contents.txt; then
     echo "Unexpected content in the runtime jar"

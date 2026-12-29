@@ -2,7 +2,7 @@ plugins {
     id 'java-library'
     id 'net.neoforged.moddev' version '2.0.152'
 }
-version = '1.0.0'
+version = '1.1.0'
 group = 'dev.providence'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
@@ -19,6 +19,19 @@ neoForge {
             def stack = providers.gradleProperty('requireCobblemon').getOrElse('false').toBoolean() ? 'combined' :
                 (providers.gradleProperty('requireCreate').getOrElse('false').toBoolean() ? 'create' : 'base')
             gameDirectory = project.file("run-tests/${stack}")
+            if (project.hasProperty('demoTape')) {
+                if (stack != 'combined') throw new GradleException('Run bash scripts/cobble-test.sh -PdemoTape=FILE')
+                def tape = project.file(project.property('demoTape'))
+                if (!tape.isFile()) throw new GradleException('Missing demo recording')
+                systemProperty 'providence.demoTape', tape.absolutePath
+                def sandbox = project.layout.buildDirectory.dir("demo/server-" + UUID.randomUUID()).get().asFile
+                gameDirectory = sandbox
+                project.tasks.register('prepareReplayMods', Copy) {
+                    from project.file('run-tests/combined/mods')
+                    include 'create-1.21.1-6.0.10.jar', 'cobblemon-1.8.4.jar', 'kotlinforforge-5.14.0.jar'
+                    into new File(sandbox, 'mods')
+                }
+            }
             systemProperty "providence.requireCreate", providers.gradleProperty("requireCreate").orElse("false").get()
             systemProperty "providence.requireCobblemon", providers.gradleProperty("requireCobblemon").orElse("false").get()
             jvmArgument "-Xmx4G"
@@ -45,4 +58,17 @@ tasks.named('jar') {
 dependencies {
     // Minecraft provides Gson at runtime. The standalone simulator needs its own classpath.
     testImplementation 'com.google.code.gson:gson:2.10.1'
+}
+
+tasks.register('demo', JavaExec) {
+    group = 'application'
+    description = 'Play six synthetic sessions with a local director, or replay a recorded run.'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.providence.core.Demo'
+    environment.remove('AI_GATEWAY_API_KEY')
+}
+
+if (project.hasProperty('demoTape')) {
+    tasks.named('runGameTestServer') { dependsOn 'prepareReplayMods' }
 }

@@ -26,7 +26,7 @@ final class Commands {
             /pv journal • /pv profile • /pv history • /pv claim • /pv market • /pv sell
             /pv deliver <player> • /pv vote guild|commons
             /pv trail orchard|rail • /pv inspect • /pv link <player> • /pv unlink
-            Joining allows anonymous gameplay summaries to go to Vercel AI Gateway. No names or chat.""";
+            Joining allows anonymous gameplay summaries to reach the configured director (local or Vercel AI Gateway). No names or chat.""";
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher, Supplier<Session> current) {
         var root = literal("pv").executes(c -> reply(c.getSource(),HELP));
@@ -85,7 +85,7 @@ final class Commands {
                 yield "Cancelled.";
             }
             default -> "Providence • Create " + s.create + " • enrolled online " + s.players().size()
-                    + " • paused " + w.paused + " • key configured " + s.dm.connected()
+                    + " • paused " + w.paused + " • " + s.dm.source() + " configured " + s.dm.connected()
                     + " • calls " + w.calls + "/" + s.settings.dailyCalls() + " • pending " + (s.pending != null)
                     + " • last " + w.lastMode + " • pressure " + w.pressure + " • Guild lead " + w.guildLead
                     + "\n" + w.publicView();

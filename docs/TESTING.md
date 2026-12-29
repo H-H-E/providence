@@ -1,5 +1,11 @@
 # Verification report
 
+## Providence 1.1.0
+
+See [the local demo](LOCAL-DEMO.md) and [the live season](SEASON.md). The suite now runs 10,441 checks, including local model routing, absent authentication headers and invalid configuration. A separate loopback fixture completed six simulated councils without receiving a Gateway key. The command example and replay use the same production rules. The local adapters were verified with deterministic programs. No locally hosted neural model was benchmarked.
+
+## Providence 1.0.0 baseline
+
 Tested December 28, 2026 on Linux with Temurin 21, Gradle 8.14.3, Minecraft Java 1.21.1 and NeoForge 21.1.269. Runtime sources are in [9ac2e1c](https://github.com/H-H-E/providence/commit/9ac2e1c690f9b84b37d8d198b75679c8aeba1958). The binary and SHA-256 are in [dist](../dist).
 
 ## What ran

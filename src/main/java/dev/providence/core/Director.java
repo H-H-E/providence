@@ -13,12 +13,46 @@ public final class Director implements AutoCloseable {
     public static final String MODEL = "deepseek/deepseek-v4.1-flash";
     private static final URI URL = URI.create("https://ai-gateway.vercel.sh/v1/chat/completions");
     private static final Gson JSON = new Gson();
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(6)).build();
+    private final HttpClient http;
     private final URI url;
     private final String key;
-    public Director() { this(URL, System.getenv("AI_GATEWAY_API_KEY")); }
-    Director(URI url, String key) { this.url = url; this.key = key; }
-    public boolean connected() { return key != null && !key.isBlank(); }
+    private final String model;
+    private final boolean loopback;
+
+    public Director() { this(System.getenv()); }
+    Director(Map<String,String> env) {
+        loopback = env.containsKey("PROVIDENCE_LOCAL_MODEL") || env.containsKey("PROVIDENCE_LOCAL_PORT");
+        if (loopback) {
+            model = env.getOrDefault("PROVIDENCE_LOCAL_MODEL","").strip();
+            int port = Integer.parseInt(env.getOrDefault("PROVIDENCE_LOCAL_PORT","11434"));
+            if (port < 1 || port > 65535 || model.isEmpty() || model.length()>200)
+                throw new IllegalArgumentException("Set PROVIDENCE_LOCAL_MODEL and a valid PROVIDENCE_LOCAL_PORT");
+            url = URI.create("http://127.0.0.1:"+port+"/v1/chat/completions");
+            key = null;
+        } else {
+            model = MODEL;
+            url = URL;
+            key = env.get("AI_GATEWAY_API_KEY");
+        }
+        http = client(loopback);
+    }
+
+    private static HttpClient client(boolean local) {
+        var builder = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(6));
+        if (local) builder.proxy(HttpClient.Builder.NO_PROXY).version(HttpClient.Version.HTTP_1_1);
+        return builder.build();
+    }
+
+    // Loopback Gateway fixture for tests.
+    Director(URI url, String key) {
+        this.url = url;
+        this.key = key;
+        model = MODEL;
+        loopback = false;
+        http = client(false);
+    }
+    public String source() { return loopback ? "Local agent" : "DeepSeek"; }
+    public boolean connected() { return loopback || (key != null && !key.isBlank()); }
     public void close() { http.shutdownNow(); }
 
     private static final String SYSTEM = """
@@ -36,30 +70,40 @@ public final class Director implements AutoCloseable {
         One plain English sentence each, 8 to 160 characters. Hook is public. Secrets are private.
         """;
 
-    public String request(Frame frame) {
+    public String request(Frame frame) { return request(frame,List.of()); }
+
+    String request(Frame frame, List<String> simulation) {
         var menu = new LinkedHashMap<String,String>();
         for (Story s : frame.eligible()) menu.put(s.name(),s.hook + " Guild = " + s.guild + ". Commons = " + s.commons);
-        String context = JSON.toJson(Map.of("world",frame,"dilemmas",menu));
-        return JSON.toJson(Map.of("model",MODEL, "max_tokens",2200, "stream",false,
+        var payload = new LinkedHashMap<String,Object>();
+        payload.put("world",frame);
+        payload.put("dilemmas",menu);
+        if (!simulation.isEmpty()) payload.put("syntheticSeason",simulation);
+        String context = JSON.toJson(payload);
+        return JSON.toJson(Map.of("model",model, "max_tokens",2200, "stream",false,
                 "response_format",Map.of("type","json_object"),
                 "messages",List.of(Map.of("role","system","content",SYSTEM),
                         Map.of("role","user","content",context))));
     }
 
-    public CompletableFuture<Plan> plan(Frame frame) {
+    public CompletableFuture<Plan> plan(Frame frame) { return plan(frame,List.of()); }
+
+    CompletableFuture<Plan> plan(Frame frame, List<String> simulation) {
         if (!connected()) return CompletableFuture.failedFuture(new IllegalStateException("missing key"));
-        HttpRequest req = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(30))
-                .header("Authorization","Bearer " + key).header("Content-Type","application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(request(frame))).build();
+        var builder = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(loopback ? 120 : 30))
+                .header("Content-Type","application/json");
+        if (!loopback) builder.header("Authorization","Bearer " + key);
+        HttpRequest req = builder
+                .POST(HttpRequest.BodyPublishers.ofString(request(frame,simulation))).build();
         return http.sendAsync(req,HttpResponse.BodyHandlers.ofString())
                 .thenApplyAsync(response -> {
                     if (response.statusCode() != 200 || response.body().length() > 100_000)
-                        throw new IllegalArgumentException("Gateway HTTP " + response.statusCode());
+                        throw new IllegalArgumentException("Director HTTP " + response.statusCode());
                     String content = JsonParser.parseString(response.body()).getAsJsonObject()
                             .getAsJsonArray("choices").get(0).getAsJsonObject().getAsJsonObject("message")
                             .get("content").getAsString();
                     return decode(frame,content);
-                }).orTimeout(35,java.util.concurrent.TimeUnit.SECONDS);
+                }).orTimeout(loopback ? 125 : 35,java.util.concurrent.TimeUnit.SECONDS);
     }
 
     static Plan decode(Frame f, String json) {

@@ -6,12 +6,23 @@ At midnight every third tree in the orchard flowers. A railway worker finds frui
 
 Providence adds opt-in investigations, secret interests, physical deliveries and a village market to an existing survival world. The characters in the story are the people playing on the server. The interface uses ordinary Minecraft chat, clickable vote buttons and inventory items.
 
-[Get the mod](dist/providence-1.0.0.jar) · [Test evidence](docs/TESTING.md) · [Story guide with spoilers](docs/TRAILS.md) · [Contribute](CONTRIBUTING.md) · [Agent guide](AGENTS.md)
+[Get the mod](dist/providence-1.1.0.jar) · [Test evidence](docs/TESTING.md) · [Story guide with spoilers](docs/TRAILS.md) · [Contribute](CONTRIBUTING.md) · [Agent guide](AGENTS.md)
+
+## Demo a season locally
+
+Run these from a checkout with JDK 21. The first command replays [The third carriage](docs/SEASON.md). The second runs an example program that you can replace with your own agent.
+
+```sh
+./gradlew demo --args="--replay examples/third-carriage.json"
+./gradlew demo --args="--agent python3 scripts/example_agent.py"
+```
+
+For a local OpenAI-compatible server set `PROVIDENCE_LOCAL_MODEL` to its model ID and `PROVIDENCE_LOCAL_PORT` to its port, then run `./gradlew demo`. The same variables work in the Minecraft server process. Demo mode requires no Gateway key and never silently substitutes a story. [Local server setup, agent protocol and headless replay](docs/LOCAL-DEMO.md).
 
 ## Play the first session
 
 1. Back up the world and stop the server. Install Java 21 and NeoForge 21.1.269 for Minecraft 1.21.1. Put the Providence jar under `mods/`. For the combined experience install [Create](https://modrinth.com/mod/create) 6.0.10, [Cobblemon](https://modrinth.com/mod/cobblemon) 1.8.4 and [Kotlin for Forge](https://modrinth.com/mod/kotlin-for-forge) 5.14.0 on the server and clients. Use matching modpack versions. Providence has no dedicated client UI.
-2. Set `AI_GATEWAY_API_KEY` in the **server process environment** for the live director. Keep it out of client packs, command history, server properties and Git. Restart after changing the key. Offline play is available without one.
+2. Set `AI_GATEWAY_API_KEY` in the **server process environment** for DeepSeek, or use the local model settings above. Keep it out of client packs, command history, server properties and Git. Restart after changing the key. Offline play is available without one.
 3. Have at least two players enter `/pv join`. One can follow `/pv trail orchard`, another `/pv trail rail`. Each player can read their own clue with `/pv trail`. Hold the requested sample and use `/pv inspect`.
 4. Compare stories. Meet within six blocks and each use `/pv link <otherPlayer>` within one minute. Watch for a council decision. If an operator wants to call the council immediately, use `/pv admin start`.
 5. Open `/pv journal` for the shared dilemma and your private assignment. Complete the task or personally hand supplies to a different delegate. Vote for the Guild or Commons. Return to `/pv trail` to see what your decision changed.
@@ -32,7 +43,7 @@ Only the investigators who consent to a meeting share progress. You can keep pla
 | `/pv market`, `/pv sell` | Check the current order. Sell plain goods once per order near an adult villager or wandering trader. This consumes goods. |
 | `/pv claim` | Collect earned emeralds in an empty inventory slot. |
 | `/pv profile`, `/pv history` | Review activity, earnings and the last six outcomes. |
-| `/pv admin status` | Check key presence, calls, pause state, director source and world pressure. Requires permission level 2. |
+| `/pv admin status` | Check director configuration, calls, pause state, director source and world pressure. Requires permission level 2. |
 | `/pv admin start`, `pause`, `resume`, `cancel` | Operator controls. Start bypasses the normal intermission. A cancelled charter awards nothing. |
 
 ## What the director controls
@@ -41,7 +52,7 @@ The server picks two to four delegates, giving priority to those with the fewest
 
 [DeepSeek V4.1 Flash](https://vercel.com/ai-gateway/models/deepseek/deepseek-v4.1-flash) receives a choice of legal charters, anonymous role summaries, pairwise trust, faction balance, shortages, investigation milestones and five recent public outcomes. It chooses a charter, writes a dispatch, and assigns each delegate one activity, patron and private clue. The server validates the plan and sends the result to the appropriate players. Calls run asynchronously against Vercel AI Gateway. A 35-second outer timeout, one pending request per server and a world-level daily limit bound requests. `/pv admin status` shows the last source and whether a request is pending. Key presence alone does not establish successful authentication.
 
-The author-written investigation remains playable with the local director. The live model cannot execute console commands, change inventories or set rewards. Text may still be inaccurate. Server instructions in the journal take precedence. The rail and orchard are story settings. Providence does not generate a new railway, orchard or autonomous NPC population.
+The author-written investigation remains playable with the built-in director. The live model cannot execute console commands, change inventories or set rewards. Text may still be inaccurate. Server instructions in the journal take precedence. The rail and orchard are story settings. Providence does not generate a new railway, orchard or autonomous NPC population.
 
 ## Stakes and continuity
 
@@ -60,7 +71,7 @@ Edit `config/providence.properties` after first startup, then restart.
 | duration | 1200 | Charter length in active seconds, from 60 to 86400 |
 | cooldown | 600 | Seconds between councils and duration of a market order, from 60 to 86400 |
 | dailyCalls | 48 | Requests per UTC day per world, including failed attempts. Set to 0 for offline play. |
-| fallback | true | Use local stories on missing credentials, quota, invalid output or network failure. False delays the next attempt. |
+| fallback | true | Use built-in stories on missing credentials, quota, invalid output or network failure. False delays the next attempt. |
 
 The initial delay is 120 active seconds. Time stops while the campaign is paused or nobody eligible is present. The call limit counts requests, not dollars. Configure spending limits separately at the Gateway.
 

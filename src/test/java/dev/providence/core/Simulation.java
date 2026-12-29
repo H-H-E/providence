@@ -194,6 +194,7 @@ public final class Simulation {
         var frame=c.frame();
         if (live) {
             try (var d = new Director()) {
+                check(d.source().equals("DeepSeek"),"unset PROVIDENCE_LOCAL_MODEL and PROVIDENCE_LOCAL_PORT for the billable test");
                 check(d.connected(),"set AI_GATEWAY_API_KEY in the process environment");
                 Plan answer = d.plan(frame).get(40,TimeUnit.SECONDS);
                 w.start(c,answer,"DeepSeek",90);
@@ -207,15 +208,17 @@ public final class Simulation {
             try (exchange) {
                 String body = new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8);
                 var o=JsonParser.parseString(body).getAsJsonObject();
-                if (!"Bearer mock".equals(exchange.getRequestHeaders().getFirst("Authorization"))
-                        || !o.get("model").getAsString().equals(Director.MODEL)
+                String model = o.get("model").getAsString();
+                String auth = exchange.getRequestHeaders().getFirst("Authorization");
+                boolean local = model.equals("demo-model");
+                if ((local ? auth!=null : !"Bearer mock".equals(auth) || !model.equals(Director.MODEL))
                         || bots.stream().anyMatch(b -> body.contains(b.name()) || body.contains(b.id().toString()))
                         || !exchange.getRequestMethod().equals("POST")) {
                     exchange.sendResponseHeaders(400,-1);
                     return;
                 }
                 int n = hits.incrementAndGet();
-                String text = n==1 ? gson.toJson(Director.local(frame)) : "{\"command\":\"op\"}";
+                String text = local || n==1 ? gson.toJson(Director.local(frame)) : "{\"command\":\"op\"}";
                 byte[] reply=gson.toJson(Map.of("choices",List.of(Map.of("message",Map.of("content",text)))))
                         .getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(n==3 ? 429 : 200,reply.length);
@@ -228,6 +231,15 @@ public final class Simulation {
             reject(() -> d.plan(frame).join());
             reject(() -> d.plan(frame).join());
             check(hits.get()==3,"unexpected retries");
+            var env = Map.of("PROVIDENCE_LOCAL_PORT",Integer.toString(server.getAddress().getPort()),
+                    "PROVIDENCE_LOCAL_MODEL","demo-model","AI_GATEWAY_API_KEY","never-forward-this");
+            try (var agent = new Director(env)) {
+                check(agent.source().equals("Local agent") && agent.connected(),"wrong local mode");
+                check(agent.plan(frame).join().equals(Director.local(frame)),"loopback model or auth");
+                check(hits.get()==4,"unexpected local request count");
+            }
+            reject(() -> new Director(Map.of("PROVIDENCE_LOCAL_PORT","1234")));
+            reject(() -> new Director(Map.of("PROVIDENCE_LOCAL_MODEL","demo","PROVIDENCE_LOCAL_PORT","65536")));
         } finally { server.stop(0); }
         System.out.println("Loopback Gateway • valid JSON, rejected malicious plan, HTTP 429 • no live calls");
     }
