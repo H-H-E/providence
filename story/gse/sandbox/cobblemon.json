@@ -1,0 +1,50 @@
+[
+  {
+    "move": "scan",
+    "note": "Bo scans two wild Pokémon beside the ferry and leaves the tags in his pocket. One keeps circling an empty nest."
+  },
+  {
+    "move": "guard_nest",
+    "note": "Kit takes the ferry watch on Bo’s tip. Beneath the old ticket punch she finds a warm egg."
+  },
+  {
+    "move": "breed",
+    "note": "Inez spends every berry at the pasture to raise two more eggs for comparison. Neither makes the ticking sound of Kit’s egg."
+  },
+  {
+    "move": "release",
+    "note": "Sam returns the two pasture clutches to the reed beds. Three little heads surface. The ticking aboard the ferry gets louder."
+  },
+  {
+    "move": "tag",
+    "note": "Bo finally tags one swimmer and keeps it under observation. Its tail clicks exactly when the ferry bell swings."
+  },
+  {
+    "move": "map_grove",
+    "note": "Kit follows Bo’s four marks to a flooded grove. She fills four baskets, leaving a dry trail to the gangway."
+  },
+  {
+    "move": "hatch",
+    "note": "When Inez warms the ferry egg, two hatchlings push out back to back. One clicks. The other waits for the bell."
+  },
+  {
+    "move": "feed",
+    "note": "Sam feeds the twins on opposite banks. The quiet one crosses the current only after the first one clicks."
+  },
+  {
+    "move": "lure",
+    "note": "Bo puts berries under the silent bell. Three pairs approach the bait in staggered steps."
+  },
+  {
+    "move": "guard_nest",
+    "note": "Kit guards another egg while the ferry goes by without ringing. She hears an answering knock inside the shell."
+  },
+  {
+    "move": "count",
+    "note": "Inez leaves the egg alone. Her tally shows the adults always take turns, one calling and one crossing."
+  },
+  {
+    "move": "patrol",
+    "note": "Sam ropes off the nest and ties a rag around the clapper. The twins cross to the sound of each other. The ferry leaves by flag."
+  }
+]

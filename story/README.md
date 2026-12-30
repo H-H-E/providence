@@ -18,6 +18,13 @@ Story plays as an optional layer on a server. Classic Providence (`/pv`, root mo
 
 Paths are relative to `story/gse`. Auto-enrol on join, case-scoped state, leads and NPC shopkeepers are implemented on this branch.
 
+## Optional campaign experiments
+
+These two tools run separately from the Wayhouse server and the legacy council. Neither changes the default game or an existing save.
+
+- [Storylet Studio sandbox](gse/sandbox/README.md) deals each player a hand of actions in a shared world. Improvise a new story turn by turn or replay three recorded sessions for each pack.
+- [Four-player expeditions](gse/expeditions/README.md) run authored cases for Create, Cobblemon and Ars Nouveau. Preview an AMI item registry, check dependencies or generate an experimental KubeJS event script for a test server.
+
 ## Run the example
 
 From story/gse with Node 24 and pnpm, run

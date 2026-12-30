@@ -18,6 +18,8 @@
     "node": ">=22.5.0"
   },
   "dependencies": {
+    "@storylet-studio/runtime": "1.1.4",
+    "@wildwinter/scoperegistry": "^1.0.0",
     "ws": "^8.18.0",
     "yaml": "^2.7.0",
     "zod": "^3.24.2"
