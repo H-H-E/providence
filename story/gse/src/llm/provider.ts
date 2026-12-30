@@ -506,6 +506,7 @@ async function callJsonModel(
       const base = (slot.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (slot.apiKey) headers.Authorization = `Bearer ${slot.apiKey}`;
+      if (slot.sessionId) headers["x-opencode-session"] = slot.sessionId;
       const doPost = async (responseFormat: Record<string, unknown>) =>
         fetch(`${base}/chat/completions`, {
           method: "POST",

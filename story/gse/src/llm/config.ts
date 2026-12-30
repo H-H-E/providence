@@ -5,8 +5,25 @@ export interface ModelSlotConfig {
   model: string;
   baseUrl?: string;
   apiKey?: string;
+  /** Optional routing session id, sent as x-opencode-session for OpenCode Zen endpoints. */
+  sessionId?: string;
   timeoutMs: number;
   temperature?: number;
+}
+
+function parseSessionId(raw: string | undefined, baseUrl: string | undefined): string | undefined {
+  const explicit = (raw ?? "").trim();
+  if (explicit) return explicit;
+  if (!baseUrl) return undefined;
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    if (host === "opencode.ai" || host.endsWith(".opencode.ai")) {
+      return `providence-gse-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+    }
+  } catch {
+    // Non-URL baseUrl: no automatic session id.
+  }
+  return undefined;
 }
 
 export interface DialogueCacheConfig {
@@ -36,6 +53,11 @@ function parseProvider(raw: string | undefined, fallback: ProviderKind): Provide
 export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   const macroProvider = parseProvider(env.GSE_MACRO_PROVIDER, "mock");
   const microProvider = parseProvider(env.GSE_MICRO_PROVIDER, "mock");
+  const macroBaseUrl = env.GSE_MACRO_BASE_URL || undefined;
+  const microBaseUrl = env.GSE_MICRO_BASE_URL || undefined;
+  const sharedSession = (env.GSE_SESSION_ID ?? "").trim();
+  const macroSessionId = parseSessionId(env.GSE_MACRO_SESSION_ID || sharedSession || undefined, macroBaseUrl);
+  const microSessionId = parseSessionId(env.GSE_MICRO_SESSION_ID || sharedSession || undefined, microBaseUrl);
   const refineRaw = (env.GSE_MICRO_REFINE ?? "false").trim().toLowerCase();
   const microRefine = refineRaw !== "false" && refineRaw !== "0";
   const cacheRaw = (env.GSE_DIALOGUE_CACHE ?? "true").trim().toLowerCase();
@@ -52,16 +74,18 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
     macro: {
       provider: macroProvider,
       model: env.GSE_MACRO_MODEL || (macroProvider === "anthropic" ? "claude-sonnet-4-20250514" : macroProvider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini"),
-      baseUrl: env.GSE_MACRO_BASE_URL || undefined,
+      baseUrl: macroBaseUrl,
       apiKey: env.GSE_MACRO_API_KEY,
+      ...(macroSessionId ? { sessionId: macroSessionId } : {}),
       timeoutMs: Number(env.GSE_MACRO_TIMEOUT_MS || 25_000),
       temperature: Number(env.GSE_MACRO_TEMP || 0.2),
     },
     micro: {
       provider: microProvider,
       model: env.GSE_MICRO_MODEL || (microProvider === "anthropic" ? "claude-haiku-4-5" : microProvider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini"),
-      baseUrl: env.GSE_MICRO_BASE_URL || undefined,
+      baseUrl: microBaseUrl,
       apiKey: env.GSE_MICRO_API_KEY,
+      ...(microSessionId ? { sessionId: microSessionId } : {}),
       timeoutMs: Number(env.GSE_MICRO_TIMEOUT_MS || 12_000),
       temperature: Number(env.GSE_MICRO_TEMP || 0.55),
     },
