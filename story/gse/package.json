@@ -6,6 +6,32 @@
   "bin": {
     "gse": "dist/cli.js"
   },
+  "exports": {
+    "./schema/*": {
+      "types": "./dist/schema/*.d.ts",
+      "import": "./dist/schema/*.js"
+    },
+    "./validator/*": {
+      "types": "./dist/validator/*.d.ts",
+      "import": "./dist/validator/*.js"
+    },
+    "./audit/*": {
+      "types": "./dist/audit/*.d.ts",
+      "import": "./dist/audit/*.js"
+    },
+    "./tools/*": {
+      "types": "./dist/tools/*.d.ts",
+      "import": "./dist/tools/*.js"
+    },
+    "./engine/*": {
+      "types": "./dist/engine/*.d.ts",
+      "import": "./dist/engine/*.js"
+    },
+    "./campaigns/*": {
+      "types": "./dist/campaigns/*.d.ts",
+      "import": "./dist/campaigns/*.js"
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
