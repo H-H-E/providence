@@ -113,6 +113,62 @@ export interface NpcMemoryRow {
   tags: string[];
 }
 
+export interface LlmUsageRow {
+  id: number;
+  timestamp: number;
+  day: string;
+  slot: "macro" | "micro" | string;
+  purpose: string;
+  provider: string;
+  model: string;
+  playerId: string | null;
+  caseId: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimated: boolean;
+  durationMs: number;
+  ok: boolean;
+}
+
+export interface LlmUsageInsert {
+  timestamp?: number;
+  day: string;
+  slot: "macro" | "micro" | string;
+  purpose: string;
+  provider: string;
+  model: string;
+  playerId?: string | null;
+  caseId?: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimated?: boolean;
+  durationMs?: number;
+  ok?: boolean;
+}
+
+export interface LlmUsageBreakdown {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+export interface LlmUsageSummary {
+  totals: LlmUsageBreakdown & {
+    okCalls: number;
+    failedCalls: number;
+    estimatedCalls: number;
+  };
+  byDay: Array<LlmUsageBreakdown & { day: string }>;
+  bySlot: Record<string, LlmUsageBreakdown>;
+  byPurpose: Record<string, { calls: number; totalTokens: number }>;
+  byModel: Record<string, { calls: number; totalTokens: number }>;
+  byPlayer: Array<LlmUsageBreakdown & { playerId: string }>;
+  blocks: Array<{ day: string; count: number }>;
+}
+
 /**
  * Single-file SQLite persistence using Node 22 built-in node:sqlite + FTS5.
  * Tuned for low memory footprint inside a Docker sidecar.
@@ -264,6 +320,28 @@ export class GseDatabase {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (bucket, key)
       );
+
+      CREATE TABLE IF NOT EXISTS llm_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp INTEGER NOT NULL,
+        day TEXT NOT NULL,
+        slot TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        player_id TEXT,
+        case_id TEXT,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL DEFAULT 0,
+        estimated INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        ok INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_llm_usage_day ON llm_usage(day);
+      CREATE INDEX IF NOT EXISTS idx_llm_usage_day_player ON llm_usage(day, player_id);
+      CREATE INDEX IF NOT EXISTS idx_llm_usage_day_slot ON llm_usage(day, slot);
 
       CREATE TABLE IF NOT EXISTS event_bindings_v1 (
         scope_key TEXT NOT NULL,
@@ -894,6 +972,177 @@ export class GseDatabase {
         updated_at = excluded.updated_at
     `).run(bucket, key, next, Date.now());
     return next;
+  }
+
+  // --- LLM usage telemetry ---
+  recordLlmUsage(row: LlmUsageInsert): number {
+    const result = this.db.prepare(`
+      INSERT INTO llm_usage (
+        timestamp, day, slot, purpose, provider, model, player_id, case_id,
+        input_tokens, output_tokens, total_tokens, estimated, duration_ms, ok
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      row.timestamp ?? Date.now(),
+      row.day,
+      row.slot,
+      row.purpose,
+      row.provider,
+      row.model,
+      row.playerId ?? null,
+      row.caseId ?? null,
+      Math.max(0, Math.round(row.inputTokens)),
+      Math.max(0, Math.round(row.outputTokens)),
+      Math.max(0, Math.round(row.totalTokens)),
+      row.estimated ? 1 : 0,
+      Math.max(0, Math.round(row.durationMs ?? 0)),
+      row.ok === false ? 0 : 1,
+    );
+    return Number(result.lastInsertRowid);
+  }
+
+  private rowToLlmUsage(row: Record<string, unknown>): LlmUsageRow {
+    return {
+      id: Number(row.id),
+      timestamp: Number(row.timestamp),
+      day: String(row.day),
+      slot: String(row.slot),
+      purpose: String(row.purpose),
+      provider: String(row.provider),
+      model: String(row.model),
+      playerId: row.player_id === null || row.player_id === undefined ? null : String(row.player_id),
+      caseId: row.case_id === null || row.case_id === undefined ? null : String(row.case_id),
+      inputTokens: Number(row.input_tokens),
+      outputTokens: Number(row.output_tokens),
+      totalTokens: Number(row.total_tokens),
+      estimated: Number(row.estimated) === 1,
+      durationMs: Number(row.duration_ms),
+      ok: Number(row.ok) === 1,
+    };
+  }
+
+  recentLlmUsage(limit = 20, filter: { day?: string; playerId?: string } = {}): LlmUsageRow[] {
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (filter.day) {
+      clauses.push("day = ?");
+      params.push(filter.day);
+    }
+    if (filter.playerId) {
+      clauses.push("player_id = ?");
+      params.push(filter.playerId);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(" AND ")}` : "";
+    const bounded = Math.max(1, Math.min(500, Math.floor(limit)));
+    const rows = this.db
+      .prepare(`SELECT * FROM llm_usage${where} ORDER BY id DESC LIMIT ?`)
+      .all(...params, bounded) as Array<Record<string, unknown>>;
+    return rows.reverse().map((row) => this.rowToLlmUsage(row));
+  }
+
+  llmUsageSummary(day?: string): LlmUsageSummary {
+    const rows = (
+      day
+        ? this.db.prepare("SELECT * FROM llm_usage WHERE day = ? ORDER BY id").all(day)
+        : this.db.prepare("SELECT * FROM llm_usage ORDER BY id").all()
+    ) as Array<Record<string, unknown>>;
+
+    const totals = {
+      calls: 0,
+      okCalls: 0,
+      failedCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      estimatedCalls: 0,
+    };
+    const byDayMap = new Map<string, LlmUsageBreakdown>();
+    const bySlot: Record<string, LlmUsageBreakdown> = {};
+    const byPurpose: Record<string, { calls: number; totalTokens: number }> = {};
+    const byModel: Record<string, { calls: number; totalTokens: number }> = {};
+    const byPlayerMap = new Map<string, LlmUsageBreakdown>();
+
+    const bumpBreakdown = (target: LlmUsageBreakdown, row: LlmUsageRow): void => {
+      target.calls += 1;
+      target.inputTokens += row.inputTokens;
+      target.outputTokens += row.outputTokens;
+      target.totalTokens += row.totalTokens;
+    };
+
+    for (const raw of rows) {
+      const row = this.rowToLlmUsage(raw);
+      totals.calls += 1;
+      if (row.ok) totals.okCalls += 1;
+      else totals.failedCalls += 1;
+      totals.inputTokens += row.inputTokens;
+      totals.outputTokens += row.outputTokens;
+      totals.totalTokens += row.totalTokens;
+      if (row.estimated) totals.estimatedCalls += 1;
+
+      let dayEntry = byDayMap.get(row.day);
+      if (!dayEntry) {
+        dayEntry = { calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+        byDayMap.set(row.day, dayEntry);
+      }
+      bumpBreakdown(dayEntry, row);
+
+      let slotEntry = bySlot[row.slot];
+      if (!slotEntry) {
+        slotEntry = { calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+        bySlot[row.slot] = slotEntry;
+      }
+      bumpBreakdown(slotEntry, row);
+
+      const purposeEntry = byPurpose[row.purpose] ?? { calls: 0, totalTokens: 0 };
+      purposeEntry.calls += 1;
+      purposeEntry.totalTokens += row.totalTokens;
+      byPurpose[row.purpose] = purposeEntry;
+
+      const modelEntry = byModel[row.model] ?? { calls: 0, totalTokens: 0 };
+      modelEntry.calls += 1;
+      modelEntry.totalTokens += row.totalTokens;
+      byModel[row.model] = modelEntry;
+
+      if (row.playerId) {
+        let playerEntry = byPlayerMap.get(row.playerId);
+        if (!playerEntry) {
+          playerEntry = { calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+          byPlayerMap.set(row.playerId, playerEntry);
+        }
+        bumpBreakdown(playerEntry, row);
+      }
+    }
+
+    const blockRows = (
+      day
+        ? this.db
+            .prepare("SELECT bucket, count FROM budget_counters WHERE key = 'blocked' AND bucket = ?")
+            .all(`interactor:${day}`)
+        : this.db
+            .prepare("SELECT bucket, count FROM budget_counters WHERE key = 'blocked' AND bucket LIKE 'interactor:%' ORDER BY bucket")
+            .all()
+    ) as Array<Record<string, unknown>>;
+    const blocks = blockRows
+      .map((r) => ({
+        day: String(r.bucket).slice("interactor:".length),
+        count: Number(r.count ?? 0),
+      }))
+      .filter((entry) => !day || entry.day === day)
+      .sort((a, b) => a.day.localeCompare(b.day));
+
+    return {
+      totals,
+      byDay: [...byDayMap.entries()]
+        .map(([entryDay, entry]) => ({ day: entryDay, ...entry }))
+        .sort((a, b) => a.day.localeCompare(b.day)),
+      bySlot,
+      byPurpose,
+      byModel,
+      byPlayer: [...byPlayerMap.entries()]
+        .map(([playerId, entry]) => ({ playerId, ...entry }))
+        .sort((a, b) => b.totalTokens - a.totalTokens || a.playerId.localeCompare(b.playerId)),
+      blocks,
+    };
   }
 
   getEventBinding(scopeKey: string, bindingKey: string): { count: number; lastAt: number | null } {

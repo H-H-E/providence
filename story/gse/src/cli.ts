@@ -5,7 +5,7 @@ import { startGseServer } from "./server/server.js";
 import { loadStoryPack } from "./schema/story-pack.js";
 import { validateStoryPackPath } from "./validator/validate-pack.js";
 import { buildRecipes, type RecipesTarget } from "./tools/recipe-compile.js";
-import { auditStoryPack, auditWorldDatabase, renderPackAuditText, renderWorldAuditText } from "./audit/audit.js";
+import { auditStoryPack, auditUsageDatabase, auditWorldDatabase, renderPackAuditText, renderUsageText, renderWorldAuditText } from "./audit/audit.js";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -17,6 +17,7 @@ const { values, positionals } = parseArgs({
     legacy: { type: "boolean", default: false },
     target: { type: "string" },
     out: { type: "string" },
+    day: { type: "string" },
     json: { type: "boolean", default: false },
     kubejs: { type: "string" },
   },
@@ -29,7 +30,8 @@ function usage(): void {
   node dist/cli.js pack validate <packPath>
   node dist/cli.js pack build-recipes <packPath> --target datapack|kubejs --out <dir>
   node dist/cli.js pack audit <packPath> [--json] [--kubejs <dir>]
-  node dist/cli.js audit world --db <sqlite> [--json]`);
+  node dist/cli.js audit world --db <sqlite> [--json]
+  node dist/cli.js usage --db <sqlite> [--day YYYY-MM-DD] [--json]`);
 }
 
 function runPackValidate(packPath: string): void {
@@ -109,6 +111,18 @@ function runAuditWorld(): void {
   }
 }
 
+function runUsage(): void {
+  try {
+    const report = auditUsageDatabase(values.db, values.day ? { day: values.day } : {});
+    if (values.json) console.log(JSON.stringify(report, null, 2));
+    else console.log(renderUsageText(report));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(message);
+    process.exitCode = 1;
+  }
+}
+
 if (positionals[0] === "demo") {
   if (values.legacy) await legacyDemo();
   else await demo();
@@ -149,6 +163,8 @@ if (positionals[0] === "demo") {
     usage();
     process.exitCode = 2;
   }
+} else if (positionals[0] === "usage") {
+  runUsage();
 } else {
   usage();
   process.exitCode = 2;

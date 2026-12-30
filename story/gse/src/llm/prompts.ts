@@ -20,8 +20,16 @@ export interface MacroPromptContext {
   npcs: NpcStateRow[];
   players: Array<PlayerThreadRow & { companions?: string[] }>;
   chronicle: ChronicleRow[];
+  /** Older case chronicle summaries selected by RAG for this trigger (optional). */
+  retrievedChronicle?: string[];
   capabilities: PromptCapability[];
   escalationDirective?: string;
+}
+
+export const MACRO_USER_TOKEN_BUDGET = 700;
+
+function estimateJsonTokens(value: unknown): number {
+  return Math.ceil(JSON.stringify(value).length / 4);
 }
 
 export interface MicroPromptContext {
@@ -46,6 +54,10 @@ export interface MicroPromptContext {
   companionsPresent?: Array<{ name: string; minutes: number }>;
   /** Non-member allied helpers of the current case who are nearby. */
   alliedHelpers?: Array<{ name: string }>;
+  /** 1-based turn number in the active conversation, when known. */
+  conversationTurn?: number;
+  /** Configured max model turns per conversation, when known. */
+  maxConversationTurns?: number;
 }
 
 export const DEFAULT_BASE_HUMANIZE_PROMPT = [
@@ -129,7 +141,11 @@ function describeTriggeredActions(draft: NpcResponderOutput, capabilities: Promp
 }
 
 export function buildMacroMessages(ctx: MacroPromptContext): { system: string; user: string } {
-  const macroCaps = ctx.capabilities.map(formatCapabilityLine);
+  // runMacroNow only consumes core:world_announce from proposedCommands; listing the
+  // full capability catalog wastes ~450 tokens per call and invites ignored proposals.
+  const macroCaps = ctx.capabilities
+    .filter((cap) => cap.id === "core:world_announce")
+    .map(formatCapabilityLine);
 
   const declaredState: Record<string, Record<string, unknown>> = {};
   for (const [key, spec] of Object.entries(ctx.pack.bounds.statePolicy.declared)) {
@@ -163,7 +179,12 @@ export function buildMacroMessages(ctx: MacroPromptContext): { system: string; u
     "Tone rules: " + (ctx.pack.bounds.canon.toneRules.join("; ") || "stay grounded"),
   ].join("\n");
 
-  const user = JSON.stringify({
+  const recentChronicle = ctx.chronicle.slice(-4).map((c) => c.summary.slice(0, 160));
+  const retrievedChronicle = (ctx.retrievedChronicle ?? [])
+    .map((summary) => summary.slice(0, 160))
+    .slice(0, 3);
+
+  const payload: Record<string, unknown> = {
     story: ctx.pack.manifest.title,
     act: ctx.act,
     trigger: ctx.trigger,
@@ -175,11 +196,11 @@ export function buildMacroMessages(ctx: MacroPromptContext): { system: string; u
       id: n.id,
       title: n.title,
       mode: n.mode,
-      summary: n.summary,
-      forcedRecoveryHints: n.forcedRecoveryHints,
+      summary: n.summary.slice(0, 220),
+      ...(n.forcedRecoveryHints.length > 0 ? { forcedRecoveryHints: n.forcedRecoveryHints } : {}),
       outcomes: n.outcomes.map((o) => ({ id: o.id, label: o.label, agentSelectable: o.agentSelectable })),
     })),
-    completedNodeIds: ctx.completedNodeIds,
+    completedNodeIds: ctx.completedNodeIds.slice(-8),
     worldFacts: ctx.worldFacts,
     npcs: ctx.npcs.map((n) => ({
       npcId: n.npcId,
@@ -188,23 +209,53 @@ export function buildMacroMessages(ctx: MacroPromptContext): { system: string; u
       agenda: n.agenda,
       mood: n.mood,
     })),
-    players: ctx.players.map((p) => ({
-      playerId: p.playerId,
-      name: p.name,
-      zoneId: p.zoneId,
-      companions: p.companions ?? [],
-      badges: p.badges,
-      party: p.party.map((m) => `${m.species} Lv${m.level}`),
-      pokedexCaught: p.pokedexCaught,
-      stats: p.stats ?? {},
-      recentlyCrafted: p.craftHistory.slice(0, 5).map((c) => `${c.itemId} x${c.count}`),
-      advancements: p.advancements.slice(-5).map((a) => a.title),
-    })),
-    recentChronicle: ctx.chronicle.map((c) => c.summary),
-    allowedCapabilities: macroCaps,
-  });
+    players: ctx.players.map((p) => {
+      const statsEntries = Object.entries(p.stats ?? {})
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(0, 8);
+      const summary: Record<string, unknown> = {
+        playerId: p.playerId,
+        zoneId: p.zoneId,
+        companions: p.companions ?? [],
+        party: p.party.map((m) => `${m.species} Lv${m.level}`),
+      };
+      if (statsEntries.length > 0) summary.stats = Object.fromEntries(statsEntries);
+      return summary;
+    }),
+    recentChronicle,
+  };
+  if (retrievedChronicle.length > 0) payload.retrievedChronicle = retrievedChronicle;
+  payload.allowedCapabilities = macroCaps;
 
-  return { system, user };
+  // Hard user-payload budget: trim low-priority context first; never drop current state.
+  const overBudget = (): boolean => estimateJsonTokens(payload) > MACRO_USER_TOKEN_BUDGET;
+  if (payload.retrievedChronicle && overBudget()) delete payload.retrievedChronicle;
+  while (overBudget() && (payload.recentChronicle as string[]).length > 0) {
+    (payload.recentChronicle as string[]).shift();
+  }
+  if (overBudget()) {
+    for (const player of payload.players as Array<Record<string, unknown>>) delete player.stats;
+  }
+  if (overBudget()) {
+    for (const player of payload.players as Array<Record<string, unknown>>) {
+      if (Array.isArray(player.party) && player.party.length > 3) {
+        player.party = player.party.slice(0, 3);
+      }
+    }
+  }
+  if (overBudget()) {
+    for (const node of payload.activeNodes as Array<Record<string, unknown>>) {
+      if (typeof node.summary === "string" && node.summary.length > 80) {
+        node.summary = node.summary.slice(0, 80);
+      }
+      delete node.forcedRecoveryHints;
+    }
+  }
+  if (overBudget()) {
+    payload.canonFacts = (payload.canonFacts as string[]).slice(0, 8).map((s) => s.slice(0, 120));
+  }
+
+  return { system, user: JSON.stringify(payload) };
 }
 
 export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: string; user: string } {
@@ -238,6 +289,7 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
     "- proposedCommands: propose an action immediately when appropriate, without extra conversation or asking again for permission already given. Actions are reviewed before execution; do not make up unavailable actions.",
     "- stateDeltas: Always [] unless recording a new lasting fact with key \"emergent.<snake_case>\" (never bare keys like rift_activity, current_location, or met_professor, and never canon.*).",
     "- memoryNote: 1 short factual note of what happened this turn.",
+    "- Keep replies brief; you are not here for a long chat. If the player goes off-topic, spams, or asks about real life, AI/meta topics or anything unrelated to this world, give one short in-character dismissal and set endConversation to true. Never answer it.",
     "- Keep your facts accurate to what You know and Talking to (never mix up your Pokémon with the player's). Do not offer to sell items unless you run a shop.",
     "- Acknowledge companions and helpers naturally; never force, split, separate or teleport players, and never touch builds or containers.",
   ].join("\n");
@@ -295,7 +347,7 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
   }
 
   if (ctx.npcMemory.length > 0) {
-    lines.push(`Recent memory with them:\n${ctx.npcMemory.slice(0, 5).map((m) => `- ${m.content}`).join("\n")}`);
+    lines.push(`Recent memory with them:\n${ctx.npcMemory.slice(-5).map((m) => `- ${m.content}`).join("\n")}`);
   } else {
     lines.push("Recent memory with them: First time meeting.");
   }
@@ -328,6 +380,18 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
   } else {
     const choiceTag = ctx.choiceId ? ` [choiceId: ${ctx.choiceId}]` : "";
     lines.push(`Right now: ${ctx.player.name} said: "${ctx.playerInput}"${choiceTag}`);
+  }
+  if (ctx.conversationTurn !== undefined && ctx.maxConversationTurns !== undefined) {
+    lines.push(`Conversation turn: ${ctx.conversationTurn}/${ctx.maxConversationTurns}`);
+    if (ctx.conversationTurn >= ctx.maxConversationTurns) {
+      lines.push(
+        "This is the last turn: keep it short, wrap up, and set endConversation to true with choices: [].",
+      );
+    } else if (ctx.conversationTurn === ctx.maxConversationTurns - 1) {
+      lines.push("Next turn is the last — start wrapping up now.");
+    } else {
+      lines.push("You are not here for a long conversation; keep it brief.");
+    }
   }
   if (ctx.partyStatus === "empty") {
     lines.push("The player has NO Pokémon. Do not offer or start battles or healing; acknowledge it in character and point them toward getting a starter.");

@@ -625,6 +625,31 @@ export interface WorldAuditCase {
   closedAt: number | null;
 }
 
+export interface UsageBreakdown {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+export interface UsageTotals extends UsageBreakdown {
+  okCalls: number;
+  failedCalls: number;
+  estimatedCalls: number;
+}
+
+export interface UsageReport {
+  dbPath: string;
+  day: string | null;
+  totals: UsageTotals;
+  byDay: Array<UsageBreakdown & { day: string }>;
+  bySlot: Record<string, UsageBreakdown>;
+  byPurpose: Record<string, { calls: number; totalTokens: number }>;
+  byModel: Record<string, { calls: number; totalTokens: number }>;
+  byPlayer: Array<UsageBreakdown & { playerId: string }>;
+  blocks: Array<{ day: string; count: number }>;
+}
+
 export interface WorldAuditReport {
   dbPath: string;
   cases: WorldAuditCase[];
@@ -649,6 +674,7 @@ export interface WorldAuditReport {
     rows: number;
     buckets: string[];
   };
+  llmUsage: UsageReport;
 }
 
 function parseJsonArray(value: unknown): string[] {
@@ -658,6 +684,184 @@ function parseJsonArray(value: unknown): string[] {
   } catch {
     return [];
   }
+}
+
+function tableExists(db: DatabaseSync, name: string): boolean {
+  const row = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(name) as Record<string, unknown> | undefined;
+  return Boolean(row);
+}
+
+function buildUsageReport(db: DatabaseSync, dbPath: string, day?: string): UsageReport {
+  const rows: Array<Record<string, unknown>> = [];
+  if (tableExists(db, "llm_usage")) {
+    const raw = day
+      ? db.prepare("SELECT * FROM llm_usage WHERE day = ? ORDER BY id").all(day)
+      : db.prepare("SELECT * FROM llm_usage ORDER BY id").all();
+    rows.push(...(raw as Array<Record<string, unknown>>));
+  }
+
+  const totals: UsageTotals = {
+    calls: 0,
+    okCalls: 0,
+    failedCalls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    estimatedCalls: 0,
+  };
+  const byDayMap = new Map<string, UsageBreakdown>();
+  const bySlot: Record<string, UsageBreakdown> = {};
+  const byPurpose: Record<string, { calls: number; totalTokens: number }> = {};
+  const byModel: Record<string, { calls: number; totalTokens: number }> = {};
+  const byPlayerMap = new Map<string, UsageBreakdown>();
+
+  const bump = (target: UsageBreakdown, input: number, output: number, total: number): void => {
+    target.calls += 1;
+    target.inputTokens += input;
+    target.outputTokens += output;
+    target.totalTokens += total;
+  };
+
+  for (const raw of rows) {
+    const rowDay = String(raw.day ?? "");
+    const slot = String(raw.slot ?? "");
+    const purpose = String(raw.purpose ?? "");
+    const model = String(raw.model ?? "");
+    const playerId = raw.player_id === null || raw.player_id === undefined ? null : String(raw.player_id);
+    const input = Number(raw.input_tokens ?? 0);
+    const output = Number(raw.output_tokens ?? 0);
+    const total = Number(raw.total_tokens ?? 0);
+    const estimated = Number(raw.estimated ?? 0) === 1;
+    const ok = Number(raw.ok ?? 1) === 1;
+
+    totals.calls += 1;
+    if (ok) totals.okCalls += 1;
+    else totals.failedCalls += 1;
+    if (estimated) totals.estimatedCalls += 1;
+    totals.inputTokens += input;
+    totals.outputTokens += output;
+    totals.totalTokens += total;
+
+    let dayEntry = byDayMap.get(rowDay);
+    if (!dayEntry) {
+      dayEntry = { calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+      byDayMap.set(rowDay, dayEntry);
+    }
+    bump(dayEntry, input, output, total);
+
+    let slotEntry = bySlot[slot];
+    if (!slotEntry) {
+      slotEntry = { calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+      bySlot[slot] = slotEntry;
+    }
+    bump(slotEntry, input, output, total);
+
+    const purposeEntry = byPurpose[purpose] ?? { calls: 0, totalTokens: 0 };
+    purposeEntry.calls += 1;
+    purposeEntry.totalTokens += total;
+    byPurpose[purpose] = purposeEntry;
+
+    const modelEntry = byModel[model] ?? { calls: 0, totalTokens: 0 };
+    modelEntry.calls += 1;
+    modelEntry.totalTokens += total;
+    byModel[model] = modelEntry;
+
+    if (playerId) {
+      let playerEntry = byPlayerMap.get(playerId);
+      if (!playerEntry) {
+        playerEntry = { calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+        byPlayerMap.set(playerId, playerEntry);
+      }
+      bump(playerEntry, input, output, total);
+    }
+  }
+
+  const blocks: Array<{ day: string; count: number }> = [];
+  if (tableExists(db, "budget_counters")) {
+    const blockRows = (
+      day
+        ? db
+            .prepare("SELECT bucket, count FROM budget_counters WHERE key = 'blocked' AND bucket = ?")
+            .all(`interactor:${day}`)
+        : db
+            .prepare("SELECT bucket, count FROM budget_counters WHERE key = 'blocked' AND bucket LIKE 'interactor:%' ORDER BY bucket")
+            .all()
+    ) as Array<Record<string, unknown>>;
+    for (const row of blockRows) {
+      const entryDay = String(row.bucket ?? "").slice("interactor:".length);
+      if (!entryDay || (day && entryDay !== day)) continue;
+      blocks.push({ day: entryDay, count: Number(row.count ?? 0) });
+    }
+    blocks.sort((a, b) => a.day.localeCompare(b.day));
+  }
+
+  return {
+    dbPath,
+    day: day ?? null,
+    totals,
+    byDay: [...byDayMap.entries()]
+      .map(([entryDay, entry]) => ({ day: entryDay, ...entry }))
+      .sort((a, b) => a.day.localeCompare(b.day)),
+    bySlot,
+    byPurpose,
+    byModel,
+    byPlayer: [...byPlayerMap.entries()]
+      .map(([playerId, entry]) => ({ playerId, ...entry }))
+      .sort((a, b) => b.totalTokens - a.totalTokens || a.playerId.localeCompare(b.playerId)),
+    blocks,
+  };
+}
+
+/** Read-only LLM usage report for a Providence Story SQLite database. */
+export function auditUsageDatabase(dbPath: string, opts: { day?: string } = {}): UsageReport {
+  if (!existsSync(dbPath)) throw new Error(`Database not found: ${dbPath}`);
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return buildUsageReport(db, dbPath, opts.day);
+  } finally {
+    db.close();
+  }
+}
+
+function renderUsageLines(report: UsageReport): string[] {
+  const lines: string[] = [];
+  const t = report.totals;
+  lines.push(
+    `Usage: ${t.calls} call(s) (ok=${t.okCalls}, failed=${t.failedCalls}, est=${t.estimatedCalls}) tokens total=${t.totalTokens} (in=${t.inputTokens}, out=${t.outputTokens})`,
+  );
+  for (const entry of report.byDay) {
+    lines.push(`  day ${entry.day}: calls=${entry.calls} tokens=${entry.totalTokens} (in=${entry.inputTokens}, out=${entry.outputTokens})`);
+  }
+  const slots = Object.entries(report.bySlot)
+    .map(([slot, entry]) => `${slot} calls=${entry.calls} tokens=${entry.totalTokens}`)
+    .join(", ");
+  if (slots) lines.push(`  slots: ${slots}`);
+  const purposes = Object.entries(report.byPurpose)
+    .map(([purpose, entry]) => `${purpose} calls=${entry.calls} tokens=${entry.totalTokens}`)
+    .join(", ");
+  if (purposes) lines.push(`  purposes: ${purposes}`);
+  const models = Object.entries(report.byModel)
+    .map(([model, entry]) => `${model} calls=${entry.calls} tokens=${entry.totalTokens}`)
+    .join(", ");
+  if (models) lines.push(`  models: ${models}`);
+  const players = report.byPlayer
+    .map((entry) => `${entry.playerId}: calls=${entry.calls} tokens=${entry.totalTokens}`)
+    .join("; ");
+  if (players) lines.push(`  players: ${players}`);
+  if (report.blocks.length > 0) {
+    const blocks = report.blocks.map((entry) => `${entry.day}=${entry.count}`).join(", ");
+    lines.push(`  budget blocks: ${blocks}`);
+  }
+  return lines;
+}
+
+export function renderUsageText(report: UsageReport): string {
+  const lines = [`LLM usage: ${report.dbPath}`];
+  lines.push(`Day: ${report.day ?? "all days"}`);
+  lines.push(...renderUsageLines(report));
+  return lines.join("\n");
 }
 
 /** Read-only audit of a Providence Story SQLite database. */
@@ -783,6 +987,8 @@ export function auditWorldDatabase(dbPath: string): WorldAuditReport {
       ).map((r) => String(r.bucket));
     }
 
+    const llmUsage = buildUsageReport(db, dbPath);
+
     return {
       dbPath,
       cases,
@@ -791,6 +997,7 @@ export function auditWorldDatabase(dbPath: string): WorldAuditReport {
       facts: { total: factsTotal, byKind: factsByKind, byScope: factsByScope },
       shopTransactions,
       budgetCounters,
+      llmUsage,
     };
   } finally {
     db.close();
@@ -828,5 +1035,6 @@ export function renderWorldAuditText(report: WorldAuditReport): string {
   lines.push(
     `Budget counters: ${report.budgetCounters.present ? `${report.budgetCounters.rows} row(s)${report.budgetCounters.buckets.length > 0 ? ` buckets=[${report.budgetCounters.buckets.join(", ")}]` : ""}` : "not present"}`,
   );
+  lines.push(...renderUsageLines(report.llmUsage));
   return lines.join("\n");
 }

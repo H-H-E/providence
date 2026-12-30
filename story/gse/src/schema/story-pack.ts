@@ -139,6 +139,10 @@ export const BoundsSchema = z.object({
     basePrompt: z.string().min(1).max(2000).optional(),
     avoidPhrases: z.array(z.string().min(1)).default([]),
     maxSentences: z.number().int().min(1).max(6).default(3),
+    /** Hard cap on model-backed turns in one NPC conversation (interact counts as turn 1). */
+    maxTurnsPerConversation: z.number().int().min(1).max(12).default(6),
+    /** Server-side guard for player free text; longer input is dismissed as irrelevant. */
+    maxFreeTextLength: z.number().int().min(40).max(1000).default(240),
   }).optional(),
   /** Additive-mode world-op guardrails (proximity suppression, rate cap, conflict guard). */
   emergent: z.object({

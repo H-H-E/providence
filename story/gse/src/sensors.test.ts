@@ -68,7 +68,7 @@ describe("advancement and craft history sensors", () => {
     }
   });
 
-  it("surfaces craft history and advancements in NPC and macro prompts", async () => {
+  it("surfaces craft history and advancements in NPC prompts and keeps macro player summaries compact", async () => {
     const g = simulation();
     try {
       await g.connect();
@@ -92,10 +92,22 @@ describe("advancement and craft history sensors", () => {
         worldFacts: [], npcs: [npcState], players: [player], chronicle: [], capabilities: [],
       });
       const payload = JSON.parse(macro.user) as {
-        players: Array<{ recentlyCrafted: string[]; advancements: string[] }>;
+        players: Array<{
+          playerId: string;
+          zoneId: string | null;
+          companions: string[];
+          party: string[];
+          recentlyCrafted?: string[];
+          advancements?: string[];
+          pokedexCaught?: unknown;
+          badges?: unknown;
+        }>;
       };
-      expect(payload.players[0]!.recentlyCrafted).toEqual(["create:cogwheel x3"]);
-      expect(payload.players[0]!.advancements).toEqual(["Minecraft"]);
+      expect(payload.players[0]!.playerId).toBe("user-0");
+      expect(payload.players[0]!.recentlyCrafted).toBeUndefined();
+      expect(payload.players[0]!.advancements).toBeUndefined();
+      expect(payload.players[0]!.pokedexCaught).toBeUndefined();
+      expect(payload.players[0]!.badges).toBeUndefined();
     } finally {
       g.engine.db.close();
     }

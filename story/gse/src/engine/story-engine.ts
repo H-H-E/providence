@@ -2,13 +2,14 @@ import { Council } from "../campaigns/council.js";
 import type { Campaign } from "../campaigns/adapt.js";
 import { randomUUID } from "node:crypto";
 import type { ActionSpec, CastMember, DeclaredVar, EventBinding, Lead, OutcomeSpec, PlotNode, StateDelta, StoryPack } from "../schema/story-pack.js";
-import type { ProposedCommand } from "../schema/agent-io.js";
+import type { NpcResponderOutput, ProposedCommand } from "../schema/agent-io.js";
 import type { CommandMessage, EventMessage, ModToGseMessage, GseToModMessage } from "../schema/protocol.js";
 import { GseDatabase, type CaseRow, type NpcStateRow, type PlayerThreadRow } from "../memory/database.js";
 import { HybridRetriever } from "../memory/retriever.js";
-import { LlmClient } from "../llm/provider.js";
+import { LlmBudgetError, LlmClient } from "../llm/provider.js";
 import { BoundsGuard } from "./bounds-guard.js";
 import { CapabilityRegistry } from "./capability-registry.js";
+import { irrelevantReason } from "./dialogue-guard.js";
 import { NpcLockManager, ResponderPool } from "./npc-lock.js";
 import { evaluatePredicate, type PredicateContext } from "./predicates.js";
 import { compileMapConfig, compileShopsConfig } from "../tools/map-tools.js";
@@ -221,6 +222,7 @@ export class StoryEngine {
   private readonly zoneMap: Map<string, StoryPack["zones"][number]>;
   private readonly sinks = new Set<CommandSink>();
   private readonly npcTurnTails = new Map<string, Promise<void>>();
+  private readonly conversationTurns = new Map<string, { playerId: string; turns: number; lastAt: number }>();
   private readonly activity = new Map<string, { zoneId: string | null; at: number }>();
   private readonly worldOpTimes = new Map<string, number[]>();
   private worldId = "default";
@@ -298,6 +300,58 @@ export class StoryEngine {
   private audit(entry: EngineAuditEntry): void {
     this.auditLog.push(entry);
     if (this.auditLog.length > 200) this.auditLog.shift();
+  }
+
+  private dialogueLimits(): { maxTurns: number; maxFreeText: number } {
+    const dialogue = this.pack.bounds.dialogue;
+    return {
+      maxTurns: dialogue?.maxTurnsPerConversation ?? 6,
+      maxFreeText: dialogue?.maxFreeTextLength ?? 240,
+    };
+  }
+
+  private clearConversation(lockKey: string): void {
+    this.conversationTurns.delete(lockKey);
+  }
+
+  private clearConversationsForPlayer(playerId: string): void {
+    for (const [key, entry] of this.conversationTurns) {
+      if (entry.playerId === playerId) this.conversationTurns.delete(key);
+    }
+  }
+
+  /** Deterministic close (no model call, no memory write): reply line then dialogue_close. */
+  private closeDialogueDeterministically(
+    player: PlayerThreadRow,
+    actorId: string,
+    npcSpec: CastMember,
+    lockKey: string,
+    text: string,
+    reason: string,
+    tone = "calm",
+  ): void {
+    const shopMeta = npcSpec.shopId ? { shopId: npcSpec.shopId } : {};
+    this.emit("core:dialogue_update", {
+      playerId: player.playerId,
+      actorId,
+      npcName: npcSpec.name,
+      npcRole: npcSpec.role,
+      skinPreset: npcSpec.appearance.skinPreset,
+      badgeColor: npcSpec.appearance.badgeColor,
+      text,
+      tone,
+      choices: [],
+      allowFreeText: false,
+      ...shopMeta,
+    });
+    this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason });
+    this.locks.release(lockKey, player.playerId);
+    this.clearConversation(lockKey);
+    this.audit({
+      timestamp: Date.now(),
+      source: "guard",
+      summary: `Dialogue closed for ${actorId} <-> ${player.name}: ${reason} (no model call)`,
+    });
   }
 
   /** Additive (no campaign) mode uses case-scoped state and leads; campaign mode keeps the legacy council path. */
@@ -1004,6 +1058,9 @@ export class StoryEngine {
     if (actorId) {
       this.locks.release(this.npcKey(prevCaseId, actorId), player.playerId);
       this.locks.release(this.npcKey(caseId, actorId), player.playerId);
+      this.clearConversation(this.npcKey(prevCaseId, actorId));
+      this.clearConversation(this.npcKey(caseId, actorId));
+      if (this.isAdditive()) this.clearConversation(actorId);
     }
     this.syncJournal(player.playerId, caseId);
     this.syncShops(player.playerId, caseId);
@@ -1238,7 +1295,10 @@ export class StoryEngine {
       }
 
       case "player.leave": {
-        if (player) this.locks.releasePlayer(player.playerId);
+        if (player) {
+          this.locks.releasePlayer(player.playerId);
+          this.clearConversationsForPlayer(player.playerId);
+        }
         return;
       }
 
@@ -1427,6 +1487,8 @@ export class StoryEngine {
         if (player && event.actorId) {
           this.locks.release(this.npcKey(caseId, event.actorId), player.playerId);
           if (this.isAdditive()) this.locks.release(event.actorId, player.playerId);
+          this.clearConversation(this.npcKey(caseId, event.actorId));
+          if (this.isAdditive()) this.clearConversation(event.actorId);
         }
         return;
       }
@@ -1627,6 +1689,94 @@ export class StoryEngine {
     }
 
     if (inputKind === "interact") this.processCase(event);
+
+    const now = Date.now();
+    const existingConv = this.conversationTurns.get(lockKey);
+    const conv =
+      existingConv && existingConv.playerId === player.playerId && now - existingConv.lastAt <= 90_000
+        ? existingConv
+        : { playerId: player.playerId, turns: 0, lastAt: now };
+
+    // D19: explicit goodbye choice closes without a model call or memory write.
+    if (inputKind === "choice" && choiceId === "goodbye") {
+      this.closeDialogueDeterministically(
+        player,
+        actorId,
+        npcSpec,
+        lockKey,
+        "See you around.",
+        "goodbye",
+        npcState.mood,
+      );
+      return;
+    }
+
+    if (!this.llm.canRunMicro()) {
+      this.llm.recordInteractorBlock();
+      this.closeDialogueDeterministically(
+        player,
+        actorId,
+        npcSpec,
+        lockKey,
+        "I haven't got more to say right now. Come back later.",
+        "interactor_budget",
+        npcState.mood,
+      );
+      return;
+    }
+
+    const { maxTurns, maxFreeText } = this.dialogueLimits();
+    const turnNumber = conv.turns + 1;
+    if (turnNumber > maxTurns) {
+      this.closeDialogueDeterministically(
+        player,
+        actorId,
+        npcSpec,
+        lockKey,
+        "That's enough talk for now. We'll pick it up another time.",
+        "conversation_limit",
+        npcState.mood,
+      );
+      return;
+    }
+
+    const droppedReason = inputKind === "interact" ? null : irrelevantReason(playerInput, maxFreeText);
+    if (droppedReason) {
+      conv.turns = turnNumber;
+      conv.lastAt = now;
+      this.conversationTurns.set(lockKey, conv);
+      const closing = turnNumber >= maxTurns;
+      const shopMeta = npcSpec.shopId ? { shopId: npcSpec.shopId } : {};
+      this.emit("core:dialogue_update", {
+        playerId: player.playerId,
+        actorId,
+        npcName: npcSpec.name,
+        npcRole: npcSpec.role,
+        skinPreset: npcSpec.appearance.skinPreset,
+        badgeColor: npcSpec.appearance.badgeColor,
+        text: "Let's keep to what matters here.",
+        tone: "wary",
+        choices: closing ? [] : [{ id: "goodbye", label: "Leave them be" }],
+        allowFreeText: false,
+        ...shopMeta,
+      });
+      if (closing) {
+        this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason: "conversation_limit" });
+        this.locks.release(lockKey, player.playerId);
+        this.clearConversation(lockKey);
+      }
+      this.audit({
+        timestamp: now,
+        source: "guard",
+        summary: `Dropped irrelevant input (${droppedReason}) from ${player.name} for ${actorId} (no model call)`,
+      });
+      return;
+    }
+
+    conv.turns = turnNumber;
+    conv.lastAt = now;
+    this.conversationTurns.set(lockKey, conv);
+
     await this.responderPool.run(async () => {
       const currentPlayer = this.db.getPlayer(player.playerId);
       if (currentPlayer) Object.assign(player, currentPlayer);
@@ -1676,12 +1826,38 @@ export class StoryEngine {
               .filter((ally) => ally.playerId !== player.playerId)
               .map((ally) => ({ name: ally.name }))
           : [],
+        conversationTurn: turnNumber,
+        maxConversationTurns: maxTurns,
       };
-      const { output: draft, source } = await this.llm.runMicro(microContext);
+      let draft: NpcResponderOutput;
+      let source: "llm" | "mock";
+      try {
+        const result = await this.llm.runMicro(microContext, { playerId: player.playerId, caseId });
+        draft = result.output;
+        source = result.source;
+      } catch (err) {
+        if (err instanceof LlmBudgetError) {
+          this.llm.recordInteractorBlock();
+          this.closeDialogueDeterministically(
+            player,
+            actorId,
+            npcSpec,
+            lockKey,
+            "I haven't got more to say right now. Come back later.",
+            "interactor_budget",
+            npcState.mood,
+          );
+          return;
+        }
+        throw err;
+      }
 
       const beatBucket = `beat:${activeNodes[0]?.id ?? "free"}`;
       const maxPartyLevel = player.party.reduce((m, p) => Math.max(m, p.level), 0);
-      const review = await this.llm.reviewNpcActions(microContext, draft.proposedCommands);
+      const review = await this.llm.reviewNpcActions(microContext, draft.proposedCommands, {
+        playerId: player.playerId,
+        caseId,
+      });
       const hydrationRejected: typeof review.rejected = [];
       const hydratedCommands = review.approved.flatMap((command) => {
         const allowed =
@@ -1710,7 +1886,10 @@ export class StoryEngine {
       });
       const rejected = [...review.rejected, ...hydrationRejected, ...guarded.rejected];
       const output = rejected.length > 0
-        ? await this.llm.respondToActionFeedback(microContext, draft, rejected, guarded.approvedCommands)
+        ? await this.llm.respondToActionFeedback(microContext, draft, rejected, guarded.approvedCommands, {
+            playerId: player.playerId,
+            caseId,
+          })
         : draft;
 
       this.db.transaction(() => {
@@ -1735,7 +1914,8 @@ export class StoryEngine {
 
       // Dispatch dialogue UI first, then approved side-effect commands
       const shopMeta = npcSpec.shopId ? { shopId: npcSpec.shopId } : {};
-      if (output.endConversation) {
+      const forceClose = output.endConversation || turnNumber >= maxTurns;
+      if (forceClose) {
         this.emit("core:dialogue_update", {
           playerId: player.playerId,
           actorId,
@@ -1749,8 +1929,13 @@ export class StoryEngine {
           allowFreeText: false,
           ...shopMeta,
         });
-        this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason: "ended" });
+        this.emit("core:dialogue_close", {
+          playerId: player.playerId,
+          actorId,
+          reason: output.endConversation ? "ended" : "conversation_limit",
+        });
         this.locks.release(lockKey, player.playerId);
+        this.clearConversation(lockKey);
       } else {
         const cap = inputKind === "interact" ? "core:dialogue_open" : "core:dialogue_update";
         const choices = [
@@ -2085,6 +2270,23 @@ export class StoryEngine {
         .filter((f) => f.kind !== "canon")
         .map((f) => ({ key: f.key, kind: f.kind, value: f.value }));
 
+      const chronicleCaseFilter = this.isAdditive() ? (effectiveCaseId ?? null) : undefined;
+      const recentChronicle = this.db.recentChronicle(4, chronicleCaseFilter);
+      const recentIds = new Set(recentChronicle.map((c) => c.id));
+      const retrievedChronicle = this.retriever
+        .searchChronicle({
+          text: [trigger, ...activeNodes.map((n) => `${n.id} ${n.title}`), escalationDirective ?? ""].join(" "),
+          tags: activeNodes.map((n) => n.id),
+          limit: 5,
+          caseId: chronicleCaseFilter,
+        })
+        .filter((c) => !recentIds.has(c.id))
+        .slice(0, 3)
+        .map((c) => c.summary);
+      const macroCapabilities = this.isAdditive()
+        ? []
+        : this.capabilities.promptCatalog().filter((cap) => cap.id === "core:world_announce");
+
       const { output, source } = await this.llm.runMacro({
         pack: this.pack,
         act: w.act,
@@ -2097,10 +2299,11 @@ export class StoryEngine {
           const companions = this.companionsOf(p.playerId).map((c) => c.name);
           return { ...aliasPlayer(p, "traveller_" + i), companions };
         }),
-        chronicle: [],
-        capabilities: this.capabilities.promptCatalog(),
+        chronicle: recentChronicle,
+        retrievedChronicle,
+        capabilities: macroCapabilities,
         escalationDirective,
-      });
+      }, { caseId: effectiveCaseId });
 
       const beatBucket = `beat:${activeNodes[0]?.id ?? "macro"}`;
       const guarded = this.guard.validate({
@@ -2305,6 +2508,7 @@ export class StoryEngine {
       stagedNpcs: this.lastNpcCount,
       emergentKeys: this.db.countEmergentKeys(),
       responderActive: this.responderPool.activeCount,
+      llmUsage: this.llm.usageToday(),
       auditTail: this.auditLog.slice(-10),
     };
   }

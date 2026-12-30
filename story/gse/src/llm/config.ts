@@ -13,6 +13,8 @@ export interface LlmConfig {
   macro: ModelSlotConfig;
   micro: ModelSlotConfig;
   dailyLimit: number;
+  /** Daily token budget for interactor/micro-slot calls (GSE_DAILY_TOKENS). */
+  dailyTokenLimit: number;
   maxConcurrentResponders: number;
   microRefine: boolean;
   microRefineTemperature: number;
@@ -48,6 +50,10 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
       temperature: Number(env.GSE_MICRO_TEMP || 0.55),
     },
     dailyLimit: Math.min(10000, Math.max(0, Math.floor(Number(env.GSE_DAILY_CALLS ?? 100) || 0))),
+    dailyTokenLimit:
+      env.GSE_DAILY_TOKENS === undefined
+        ? 150_000
+        : Math.min(10_000_000, Math.max(0, Math.floor(Number(env.GSE_DAILY_TOKENS) || 0))),
     maxConcurrentResponders: Math.max(1, Math.min(64, Number(env.GSE_MAX_RESPONDERS || 16))),
     microRefine,
     microRefineTemperature: Number(env.GSE_MICRO_REFINE_TEMP || 0.78),

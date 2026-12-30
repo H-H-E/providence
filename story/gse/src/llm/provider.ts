@@ -392,6 +392,67 @@ const ACTION_REVIEW_SCHEMA = z.object({
   })),
 });
 
+export interface UsageAttribution {
+  playerId?: string;
+  caseId?: string;
+}
+
+export interface LlmUsageTotals {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimated: boolean;
+}
+
+export interface JsonModelResult {
+  content: string;
+  usage: LlmUsageTotals;
+}
+
+export class LlmBudgetError extends Error {
+  constructor(readonly kind: "calls" | "tokens") {
+    super(kind === "calls" ? "Director budget reached" : "Interactor token budget reached");
+    this.name = "LlmBudgetError";
+  }
+}
+
+export function estimatePromptTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+function estimateUsage(system: string, user: string, content: string): LlmUsageTotals {
+  const inputTokens = estimatePromptTokens(system + user);
+  const outputTokens = estimatePromptTokens(content);
+  return { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens, estimated: true };
+}
+
+function resolveUsage(
+  raw: { input?: unknown; output?: unknown; total?: unknown },
+  system: string,
+  user: string,
+  content: string,
+): LlmUsageTotals {
+  const num = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
+  const input = num(raw.input);
+  const output = num(raw.output);
+  if (input === undefined || output === undefined) return estimateUsage(system, user, content);
+  const total = num(raw.total) ?? input + output;
+  return { inputTokens: input, outputTokens: output, totalTokens: total, estimated: false };
+}
+
+interface RequestMeta {
+  slot: "macro" | "micro";
+  purpose:
+    | "macro"
+    | "adapt_campaign"
+    | "micro_base"
+    | "micro_refine"
+    | "action_review"
+    | "action_feedback";
+  attribution?: UsageAttribution;
+}
+
 async function callJsonModel(
   slot: ModelSlotConfig,
   system: string,
@@ -399,7 +460,7 @@ async function callJsonModel(
   maxTokens = 1024,
   temperature = slot.temperature ?? 0.5,
   jsonSchema?: { name: string; schema: Record<string, unknown> },
-): Promise<string> {
+): Promise<JsonModelResult> {
   if (slot.baseUrl) {
     const url = new URL(slot.baseUrl);
     const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
@@ -435,8 +496,20 @@ async function callJsonModel(
         res = await doPost({ type: "json_object" });
       }
       if (!res.ok) throw new Error(`LLM HTTP ${res.status}`);
-      const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      return json.choices?.[0]?.message?.content ?? "";
+      const json = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      };
+      const content = json.choices?.[0]?.message?.content ?? "";
+      return {
+        content,
+        usage: resolveUsage(
+          { input: json.usage?.prompt_tokens, output: json.usage?.completion_tokens, total: json.usage?.total_tokens },
+          system,
+          user,
+          content,
+        ),
+      };
     }
 
     if (slot.provider === "anthropic") {
@@ -458,8 +531,20 @@ async function callJsonModel(
         }),
       });
       if (!res.ok) throw new Error(`Anthropic HTTP ${res.status}`);
-      const json = (await res.json()) as { content?: Array<{ text?: string }> };
-      return json.content?.[0]?.text ?? "";
+      const json = (await res.json()) as {
+        content?: Array<{ text?: string }>;
+        usage?: { input_tokens?: number; output_tokens?: number };
+      };
+      const content = json.content?.[0]?.text ?? "";
+      return {
+        content,
+        usage: resolveUsage(
+          { input: json.usage?.input_tokens, output: json.usage?.output_tokens },
+          system,
+          user,
+          content,
+        ),
+      };
     }
 
     if (slot.provider === "gemini") {
@@ -475,8 +560,24 @@ async function callJsonModel(
         }),
       });
       if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
-      const json = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-      return json.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      const json = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
+      };
+      const content = json.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      return {
+        content,
+        usage: resolveUsage(
+          {
+            input: json.usageMetadata?.promptTokenCount,
+            output: json.usageMetadata?.candidatesTokenCount,
+            total: json.usageMetadata?.totalTokenCount,
+          },
+          system,
+          user,
+          content,
+        ),
+      };
     }
 
     throw new Error(`Unsupported LLM provider '${slot.provider}'`);
@@ -496,22 +597,145 @@ export class LlmClient {
   constructor(readonly config: LlmConfig, private readonly budgets?: import("../memory/database.js").GseDatabase) {}
 
   private calls = new Map<string, number>();
+  private microTokens = new Map<string, number>();
+  private blocks = new Map<string, number>();
 
-  private async request(...args: Parameters<typeof callJsonModel>) {
-    const day = "director:" + new Date().toISOString().slice(0, 10);
-    const count = this.budgets?.getBudget(day, "calls") ?? this.calls.get(day) ?? 0;
-    if (count >= this.config.dailyLimit) throw Error("Director budget reached");
-    if (this.budgets) this.budgets.incrementBudget(day, "calls");
-    else this.calls.set(day, count + 1);
-    return callJsonModel(...args);
+  private dayKey(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  private callCount(day: string): number {
+    return this.budgets?.getBudget(`director:${day}`, "calls") ?? this.calls.get(day) ?? 0;
+  }
+
+  private microTokenCount(day: string): number {
+    return this.budgets?.getBudget(`interactor:${day}`, "tokens") ?? this.microTokens.get(day) ?? 0;
+  }
+
+  private blockedCount(day: string): number {
+    return this.budgets?.getBudget(`interactor:${day}`, "blocked") ?? this.blocks.get(day) ?? 0;
+  }
+
+  private incrementCalls(day: string): void {
+    if (this.budgets) this.budgets.incrementBudget(`director:${day}`, "calls");
+    else this.calls.set(day, (this.calls.get(day) ?? 0) + 1);
+  }
+
+  private addMicroTokens(day: string, tokens: number): void {
+    if (tokens <= 0) return;
+    if (this.budgets) this.budgets.incrementBudget(`interactor:${day}`, "tokens", tokens);
+    else this.microTokens.set(day, (this.microTokens.get(day) ?? 0) + tokens);
+  }
+
+  recordInteractorBlock(): void {
+    const day = this.dayKey();
+    if (this.budgets) this.budgets.incrementBudget(`interactor:${day}`, "blocked");
+    else this.blocks.set(day, (this.blocks.get(day) ?? 0) + 1);
+  }
+
+  /** True when a micro-slot call may still be made today. Mock providers are always free. */
+  canRunMicro(): boolean {
+    if (this.config.micro.provider === "mock") return true;
+    const day = this.dayKey();
+    if (this.callCount(day) >= this.config.dailyLimit) return false;
+    if (this.microTokenCount(day) >= this.config.dailyTokenLimit) return false;
+    return true;
+  }
+
+  usageToday(): {
+    day: string;
+    calls: number;
+    callLimit: number;
+    interactorTokens: number;
+    tokenLimit: number;
+    blocked: number;
+  } {
+    const day = this.dayKey();
+    return {
+      day,
+      calls: this.callCount(day),
+      callLimit: this.config.dailyLimit,
+      interactorTokens: this.microTokenCount(day),
+      tokenLimit: this.config.dailyTokenLimit,
+      blocked: this.blockedCount(day),
+    };
+  }
+
+  private recordUsage(
+    meta: RequestMeta,
+    slot: ModelSlotConfig,
+    day: string,
+    usage: LlmUsageTotals,
+    durationMs: number,
+    ok: boolean,
+  ): void {
+    this.budgets?.recordLlmUsage({
+      day,
+      slot: meta.slot,
+      purpose: meta.purpose,
+      provider: slot.provider,
+      model: slot.model,
+      playerId: meta.attribution?.playerId ?? null,
+      caseId: meta.attribution?.caseId ?? null,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      totalTokens: usage.totalTokens,
+      estimated: usage.estimated,
+      durationMs,
+      ok,
+    });
+    console.log(
+      `[gse:llm] slot=${meta.slot} purpose=${meta.purpose} model=${slot.model} provider=${slot.provider} player=${meta.attribution?.playerId ?? "-"} in=${usage.inputTokens} out=${usage.outputTokens} total=${usage.totalTokens} est=${usage.estimated ? 1 : 0} ms=${durationMs} ok=${ok ? 1 : 0}`,
+    );
+  }
+
+  private async request(
+    slot: ModelSlotConfig,
+    system: string,
+    user: string,
+    maxTokens: number,
+    temperature: number,
+    jsonSchema: { name: string; schema: Record<string, unknown> } | undefined,
+    meta: RequestMeta,
+  ): Promise<string> {
+    const day = this.dayKey();
+    if (this.callCount(day) >= this.config.dailyLimit) throw new LlmBudgetError("calls");
+    if (meta.slot === "micro" && this.microTokenCount(day) >= this.config.dailyTokenLimit) {
+      throw new LlmBudgetError("tokens");
+    }
+    this.incrementCalls(day);
+    const started = Date.now();
+    let result: JsonModelResult;
+    try {
+      result = await callJsonModel(slot, system, user, maxTokens, temperature, jsonSchema);
+    } catch (err) {
+      const failedUsage: LlmUsageTotals = { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimated: false };
+      this.recordUsage(meta, slot, day, failedUsage, Date.now() - started, false);
+      throw err;
+    }
+    const durationMs = Date.now() - started;
+    if (meta.slot === "micro") this.addMicroTokens(day, result.usage.totalTokens);
+    this.recordUsage(meta, slot, day, result.usage, durationMs, true);
+    return result.content;
   }
 
   async adaptCampaign(system: string, user: string): Promise<unknown> {
-    const response = await this.request(this.config.macro, system, user, 2600);
+    const response = await this.request(
+      this.config.macro,
+      system,
+      user,
+      2600,
+      this.config.macro.temperature ?? 0.5,
+      undefined,
+      { slot: "macro", purpose: "adapt_campaign" },
+    );
     return JSON.parse(extractJsonObject(response));
   }
 
-  async runMacro(ctx: MacroPromptContext): Promise<{ output: MacroDirectorOutput; source: "llm" | "mock" }> {
+  async runMacro(
+    ctx: MacroPromptContext,
+    attribution?: UsageAttribution,
+  ): Promise<{ output: MacroDirectorOutput; source: "llm" | "mock" }> {
     if (this.config.macro.provider === "mock") {
       return { output: this.mock.planMacro(ctx), source: "mock" };
     }
@@ -520,12 +744,20 @@ export class LlmClient {
     for (let attempt = 0; attempt < 2; attempt++) {
       const t0 = Date.now();
       try {
-        const raw = await this.request(this.config.macro, system, user, 900, temp, MACRO_JSON_SCHEMA);
+        const raw = await this.request(this.config.macro, system, user, 900, temp, MACRO_JSON_SCHEMA, {
+          slot: "macro",
+          purpose: "macro",
+          attribution,
+        });
         const normalized = normalizeMacroOutput(JSON.parse(extractJsonObject(raw)));
         const parsed = MacroDirectorOutputSchema.parse(normalized);
         console.log(`[gse:llm] macro ok model=${this.config.macro.model} trigger=${ctx.trigger} ms=${Date.now() - t0}`);
         return { output: parsed, source: "llm" };
       } catch (err) {
+        if (err instanceof LlmBudgetError) {
+          console.warn(`[gse:llm] macro budget reached (${err.kind}) trigger=${ctx.trigger}`);
+          break;
+        }
         console.warn(
           `[gse:llm] macro attempt ${attempt + 1} failed (${this.config.macro.model})`,
         );
@@ -535,7 +767,10 @@ export class LlmClient {
     return { output: this.mock.planMacro(ctx), source: "mock" };
   }
 
-  async runMicro(ctx: MicroPromptContext): Promise<{ output: NpcResponderOutput; source: "llm" | "mock" }> {
+  async runMicro(
+    ctx: MicroPromptContext,
+    attribution?: UsageAttribution,
+  ): Promise<{ output: NpcResponderOutput; source: "llm" | "mock" }> {
     if (this.config.micro.provider === "mock") {
       return { output: this.mock.respondNpc(ctx), source: "mock" };
     }
@@ -546,12 +781,17 @@ export class LlmClient {
     for (let attempt = 0; attempt < 2; attempt++) {
       const t0 = Date.now();
       try {
-        const raw = await this.request(this.config.micro, system, user, 420, baseTemp, MICRO_BASE_JSON_SCHEMA);
+        const raw = await this.request(this.config.micro, system, user, 420, baseTemp, MICRO_BASE_JSON_SCHEMA, {
+          slot: "micro",
+          purpose: "micro_base",
+          attribution,
+        });
         const normalized = normalizeMicroOutput(JSON.parse(extractJsonObject(raw)));
         baseOutput = NpcResponderOutputSchema.parse(normalized);
         baseMs = Date.now() - t0;
         break;
       } catch (err) {
+        if (err instanceof LlmBudgetError) throw err;
         console.warn(
           `[gse:llm] micro base attempt ${attempt + 1} failed (${this.config.micro.model})`,
         );
@@ -578,6 +818,7 @@ export class LlmClient {
         220,
         this.config.microRefineTemperature ?? 0.78,
         needsChoices ? MICRO_REFINE_JSON_SCHEMA : MICRO_REFINE_TEXT_JSON_SCHEMA,
+        { slot: "micro", purpose: "micro_refine", attribution },
       );
       const merged = mergeMicroRefine(baseOutput, JSON.parse(extractJsonObject(rawRefine)));
       console.log(
@@ -593,7 +834,11 @@ export class LlmClient {
     }
   }
 
-  async reviewNpcActions(ctx: MicroPromptContext, commands: ProposedCommand[]): Promise<{
+  async reviewNpcActions(
+    ctx: MicroPromptContext,
+    commands: ProposedCommand[],
+    attribution?: UsageAttribution,
+  ): Promise<{
     approved: ProposedCommand[];
     rejected: Array<{ kind: "command"; item: ProposedCommand; reason: string }>;
   }> {
@@ -601,7 +846,15 @@ export class LlmClient {
     if (this.config.macro.provider === "mock") return { approved: commands, rejected: [] };
     const { system, user } = buildActionReviewMessages(ctx, commands);
     try {
-      const raw = await this.request(this.config.macro, system, user, 400, this.config.macro.temperature ?? 0.2);
+      const raw = await this.request(
+        this.config.macro,
+        system,
+        user,
+        400,
+        this.config.macro.temperature ?? 0.2,
+        undefined,
+        { slot: "macro", purpose: "action_review", attribution },
+      );
       const { decisions } = ACTION_REVIEW_SCHEMA.parse(JSON.parse(extractJsonObject(raw)));
       if (decisions.length !== commands.length || decisions.some((d, i) => d.index !== i)) {
         throw new Error("Director must return one ordered decision per intent");
@@ -626,6 +879,7 @@ export class LlmClient {
     draft: NpcResponderOutput,
     rejected: Array<{ item: unknown; reason: string }>,
     approved: ProposedCommand[],
+    attribution?: UsageAttribution,
   ): Promise<NpcResponderOutput> {
     const fallback: NpcResponderOutput = {
       ...draft,
@@ -641,7 +895,15 @@ export class LlmClient {
       rejected.map(() => ({ item: "action", reason: "Not permitted" })),
       approved.map(c => ({ capability: c.capability, params: {} })));
     try {
-      const raw = await this.request(this.config.micro, system, user, 220, this.config.micro.temperature ?? 0.55, MICRO_REFINE_JSON_SCHEMA);
+      const raw = await this.request(
+        this.config.micro,
+        system,
+        user,
+        220,
+        this.config.micro.temperature ?? 0.55,
+        MICRO_REFINE_JSON_SCHEMA,
+        { slot: "micro", purpose: "action_feedback", attribution },
+      );
       const refined = MicroRefineOutputSchema.parse(normalizeMicroRefineOutput(JSON.parse(extractJsonObject(raw))));
       return { ...fallback, spokenText: refined.spokenText, choices: refined.choices?.length ? refined.choices : fallback.choices };
     } catch (err) {
