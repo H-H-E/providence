@@ -230,6 +230,8 @@ export class StoryEngine {
   private readonly sinks = new Set<CommandSink>();
   private readonly npcTurnTails = new Map<string, Promise<void>>();
   private readonly conversationTurns = new Map<string, { playerId: string; turns: number; lastAt: number }>();
+  /** Cache keys already recorded in each active conversation's memory/context. */
+  private readonly conversationCacheKeys = new Map<string, Set<string>>();
   private readonly activity = new Map<string, { zoneId: string | null; at: number }>();
   private readonly worldOpTimes = new Map<string, number[]>();
   private worldId = "default";
@@ -321,12 +323,36 @@ export class StoryEngine {
 
   private clearConversation(lockKey: string): void {
     this.conversationTurns.delete(lockKey);
+    this.conversationCacheKeys.delete(lockKey);
   }
 
   private clearConversationsForPlayer(playerId: string): void {
     for (const [key, entry] of this.conversationTurns) {
-      if (entry.playerId === playerId) this.conversationTurns.delete(key);
+      if (entry.playerId === playerId) {
+        this.conversationTurns.delete(key);
+        this.conversationCacheKeys.delete(key);
+      }
     }
+  }
+
+  private rememberConversationCacheKey(lockKey: string, cacheKey: string): void {
+    let keys = this.conversationCacheKeys.get(lockKey);
+    if (!keys) {
+      keys = new Set();
+      this.conversationCacheKeys.set(lockKey, keys);
+    }
+    keys.add(cacheKey);
+  }
+
+  /** Token-efficient cache hits: skip a memory note identical to the latest conversation memory. */
+  private hasLatestConversationMemory(lockKey: string, playerId: string, content: string): boolean {
+    const latest = this.db.recentNpcMemory(lockKey, 1)[0];
+    return Boolean(
+      latest &&
+        latest.kind === "conversation" &&
+        latest.playerId === playerId &&
+        latest.content === content,
+    );
   }
 
   /** Deterministic close (no model call, no memory write): reply line then dialogue_close. */
@@ -1848,10 +1874,14 @@ export class StoryEngine {
           })
         : null;
       const cachedOutput = cachePlan ? this.dialogueCache.lookup(cachePlan) : null;
+      const cacheKeyRecordedThisConversation = Boolean(
+        cachePlan && this.conversationCacheKeys.get(lockKey)?.has(cachePlan.cacheKey),
+      );
       let source: "llm" | "mock" | "cache";
       let output: NpcResponderOutput;
       let guarded: GuardResult;
       let rejected: Array<{ kind: string; item: unknown; reason: string }>;
+      let storedInCache = false;
 
       if (cachedOutput) {
         // D27 hit path: cached output is pure dialogue (no commands/deltas), so skip
@@ -1934,9 +1964,14 @@ export class StoryEngine {
           : draft;
         if (cachePlan && source === "llm" && isCacheableResponderOutput(output, rejected.length)) {
           this.dialogueCache.store(cachePlan, output);
+          storedInCache = true;
         }
       }
 
+      const skipCacheMemory =
+        source === "cache" &&
+        (cacheKeyRecordedThisConversation ||
+          this.hasLatestConversationMemory(lockKey, player.playerId, output.memoryNote));
       this.db.transaction(() => {
         if (!rejected.some((r) => r.kind === "command")) {
           this.applyStateDeltas(guarded.approvedDeltas, player.playerId, caseId);
@@ -1947,8 +1982,13 @@ export class StoryEngine {
         freshNpc.mood = output.tone;
         freshNpc.updatedAt = Date.now();
         this.db.upsertNpc(freshNpc);
-        this.db.addNpcMemory(lockKey, "conversation", output.memoryNote, player.playerId, [player.name, inputKind, actorId]);
+        if (!skipCacheMemory) {
+          this.db.addNpcMemory(lockKey, "conversation", output.memoryNote, player.playerId, [player.name, inputKind, actorId]);
+        }
       });
+      if (cachePlan && (source === "cache" || storedInCache)) {
+        this.rememberConversationCacheKey(lockKey, cachePlan.cacheKey);
+      }
 
       this.audit({
         timestamp: Date.now(),

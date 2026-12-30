@@ -1128,7 +1128,7 @@ describe("engine dialogue cache gates", () => {
     }
   });
 
-  it("gate 3: cached hit writes npc_memory, applies relationship delta once, and emits no action capability", async () => {
+  it("gate 3: cached hit applies relationship delta and flow without duplicating its memory note", async () => {
     const g = engineSim({ env: LIVE_ENV });
     const { calls } = stubLive(
       npcOutput({
@@ -1165,13 +1165,88 @@ describe("engine dialogue cache gates", () => {
       expect(g.db.getNpc("innkeeper")?.relationships["user-0"]).toBe(3);
 
       const memories = g.db.recentNpcMemory("innkeeper", 100);
-      expect(memories).toHaveLength(memoryBefore + 2);
+      expect(memories).toHaveLength(memoryBefore + 1);
       expect(memories.at(-1)?.content).toBe("Shared a quiet word.");
 
       const emittedOnHit = g.commands.slice(commandMark);
       expect(emittedOnHit.some((cmd) => cmd.capability === "shop:open_shop")).toBe(false);
       expect(emittedOnHit.some((cmd) => cmd.capability === "cobblemon:heal_party")).toBe(false);
       expect(emittedOnHit.some((cmd) => cmd.capability === "core:dialogue_update")).toBe(true);
+    } finally {
+      g.engine.db.close();
+    }
+  });
+
+  it("gate 4: cached hits count as turns toward maxTurnsPerConversation and spend zero tokens", async () => {
+    const g = engineSim({ env: LIVE_ENV });
+    const { calls } = stubLive(npcOutput({ memoryNote: "Noted the question." }));
+    try {
+      await g.connect();
+      const memoryBefore = g.db.recentNpcMemory("innkeeper", 100).length;
+      const choice = { choiceId: "ask_clue", label: "Any leads?" };
+      for (let turn = 1; turn <= 5; turn++) {
+        await g.send(0, "dialogue.choice", choice, "innkeeper");
+        expect(lastCommand(g, "core:dialogue_close", "user-0")).toBeUndefined();
+      }
+      // Turn 1 normal miss, turns 2-4 normal hits, turn 5 penultimate miss.
+      expect(calls).toHaveLength(2);
+      expect(g.engine.statusSnapshot().llmUsage).toMatchObject({ calls: 2, interactorTokens: 40 });
+
+      await g.send(0, "dialogue.choice", choice, "innkeeper");
+      expect(calls).toHaveLength(3);
+      expect(lastCommand(g, "core:dialogue_close", "user-0")?.params.reason).toBe(
+        "conversation_limit",
+      );
+      const snapshot = g.engine.statusSnapshot();
+      expect(snapshot.dialogueCache).toMatchObject({ hits: 3, misses: 3 });
+      expect(snapshot.llmUsage).toMatchObject({ calls: 3, interactorTokens: 60 });
+      const usage = g.db.llmUsageSummary();
+      expect(usage.totals.calls).toBe(3);
+      expect(usage.totals.totalTokens).toBe(60);
+      // Cached hits added no memory rows: only the three real calls did.
+      expect(g.db.recentNpcMemory("innkeeper", 100)).toHaveLength(memoryBefore + 3);
+    } finally {
+      g.engine.db.close();
+    }
+  });
+
+  it("gate 3: cache hits avoid duplicate memory from earlier in the conversation or the latest note", async () => {
+    const g = engineSim({ env: LIVE_ENV });
+    const { calls } = stubFetchBodies(({ body }) =>
+      openAiBody(
+        npcOutput({
+          spokenText: "Noted.",
+          memoryNote: body.includes("\\\"help\\\"") ? "Note B" : "Note A",
+          relationshipDelta: 0,
+        }),
+      ),
+    );
+    try {
+      await g.connect();
+      const memoryBefore = g.db.recentNpcMemory("innkeeper", 100).length;
+      const askClue = { choiceId: "ask_clue", label: "Any leads?" };
+      const help = { choiceId: "help", label: "Can you help?" };
+      // A miss (Note A), B miss (Note B), then A hit from earlier this conversation: skip duplicate Note A.
+      await g.send(0, "dialogue.choice", askClue, "innkeeper");
+      await g.send(0, "dialogue.choice", help, "innkeeper");
+      expect(calls).toHaveLength(2);
+      expect(g.db.recentNpcMemory("innkeeper", 100)).toHaveLength(memoryBefore + 2);
+
+      await g.send(0, "dialogue.choice", askClue, "innkeeper");
+      expect(calls).toHaveLength(2);
+      expect(g.db.recentNpcMemory("innkeeper", 100)).toHaveLength(memoryBefore + 2);
+      expect(g.db.recentNpcMemory("innkeeper", 100).at(-1)?.content).toBe("Note B");
+
+      // A fresh conversation reuses A from the cache; latest note is Note B, so record Note A once, then dedupe.
+      await g.send(0, "dialogue.close", {}, "innkeeper");
+      await g.send(0, "dialogue.choice", askClue, "innkeeper");
+      expect(calls).toHaveLength(2);
+      expect(g.db.recentNpcMemory("innkeeper", 100)).toHaveLength(memoryBefore + 3);
+      expect(g.db.recentNpcMemory("innkeeper", 100).at(-1)?.content).toBe("Note A");
+
+      await g.send(0, "dialogue.choice", askClue, "innkeeper");
+      expect(calls).toHaveLength(2);
+      expect(g.db.recentNpcMemory("innkeeper", 100)).toHaveLength(memoryBefore + 3);
     } finally {
       g.engine.db.close();
     }
