@@ -1,6 +1,6 @@
 # NPC dialogue caching — plan
 
-Status: implemented and audited on this branch (2026-12-29); 136 gse tests green (29 in
+Status: implemented and audited on this branch (2026-12-29); 138 gse tests green (31 in
 `dialogue-cache.test.ts`), gse typecheck/build, story and root Gradle compile green.
 Branch: `john/npc-cache` (off `main`).
 Companion: [TOKEN-EFFICIENCY-PLAN.md](TOKEN-EFFICIENCY-PLAN.md) (D16–D23). Decisions below continue at D24.
@@ -35,12 +35,13 @@ Companion: [TOKEN-EFFICIENCY-PLAN.md](TOKEN-EFFICIENCY-PLAN.md) (D16–D23). Dec
 | D24 | **Micro-only, pure-dialogue cache**: only `llm.runMicro` results are cached, and only when `source === "llm"` (mock fallback outputs are never stored) and the final output has empty `proposedCommands` and empty `stateDeltas` and no rejected actions. Mock micro provider bypasses the cache (uncached, deterministic). Same cache entry can be served repeatedly (no once-per-conversation ban). |
 | D25 | **Two scopes**: global for player-neutral intents — `npc.interact` greeting and standalone farewells (free-text farewell intent or farewell choice id; the explicit `goodbye` choice keeps its deterministic guard) — generated from a neutralized micro context; everything else per-player. Lookup order: per-player entry, then global entry; global miss writes global only. Global entries are keyed with `caseId` (when in a case) and never include player-specific fields. |
 | D26 | **Extensible "when to regen" data**: every micro-context data interface exposes a regen provider `{id, scope, collect()}`; the cache signature is canonical JSON of all providers' values and `cache_key = sha256("dialogue-cache-v1:" + signature_json)`. Built-in providers cover pack content (hash of whole pack JSON), scope (world/case/player), input (kind + choiceId or normalized free text), conversation phase (coarse `none`/`normal`/`penultimate`/`last` so wrap-up turns never replay mid-conversation replies), NPC (id/zone/mood/agenda/beliefs), story state (active node ids + exposed world facts), capabilities catalog, offered leads, NPC flags (shop/trainer), and player facts (zone, party species+level, badges, pokedex count, stats, recent craft, recent advancements, partyStatus, companions with minutes, allied helpers, relationship bucket). Global signatures are collected from the neutralized context. Memory text, chronicle text and the raw turn number are excluded. Regenerate only when a provider's value changes (cache key changes → miss). |
-| D27 | **Hit path**: on a hit skip `runMicro`, action review, hydration and `BoundsGuard` (cached output has no commands/deltas), then run the normal transaction/emit path: clamp relationship delta, update mood, append `npc_memory`, enforce `forceClose = output.endConversation || turnNumber >= maxTurns`, append current `lead:*` choices, emit `core:dialogue_open`/`core:dialogue_update`/`core:dialogue_close`, overhear notify, transitions/journal/shops. |
+| D27 | **Hit path**: on a hit skip `runMicro`, action review, hydration and `BoundsGuard` (cached output has no commands/deltas), then run the normal transaction/emit path: clamp relationship delta, update mood, append `npc_memory` (deduped per D33), enforce `forceClose = output.endConversation || turnNumber >= maxTurns`, append current `lead:*` choices, emit `core:dialogue_open`/`core:dialogue_update`/`core:dialogue_close`, overhear notify, transitions/journal/shops. |
 | D28 | **Storage**: SQLite table `dialogue_cache_v1` in the existing world DB (see contract below); payload JSON is the dialogue-only subset (`spokenText, tone, choices, memoryNote, relationshipDelta, endConversation`) validated on read. Eviction is size-based LRU on total `payload_bytes`; default cap **3,758,096,384 bytes (3.5 GiB)**; default TTL **0 (no expiry)** — timing is not the bound, size is. |
 | D29 | **Config**: `GSE_DIALOGUE_CACHE=0` disables (default on), `GSE_DIALOGUE_CACHE_TTL_HOURS` optional time expiry (default 0 = never), `GSE_DIALOGUE_CACHE_MAX_BYTES` caps total payload text (default 3758096384). Effective enable = `dialogueCache.enabled && micro.provider !== "mock"`. |
 | D30 | **Telemetry**: `EngineAuditEntry.source` gains `"cache"`; hits emit a cache audit entry; `statusSnapshot()` adds `dialogueCache: { enabled, hits, misses, entries, bytes }`. Cache hits do not write `llm_usage` rows; misses that call the provider record usage as today. |
 | D31 | **Tests use a stubbed live provider**: `GSE_MICRO_PROVIDER=openai` + stubbed `fetch` exercises caching; existing mock-provider suites stay unchanged. |
 | D32 | **NPC schema change dumps that NPC's cache**: every row stores `npc_schema_hash = sha256(stableStringify(castMember))`. On engine startup (pack loaded once per process) reconcile against the current cast: delete every cached row for an NPC whose stored hash differs from its current schema hash, and every row whose `npc_id` is no longer in the pack's cast. Entries for unchanged NPCs survive. The pack hash stays in the signature, so correctness never depends on reconcile timing; reconcile reclaims stale text promptly. |
+| D33 | **Cache-hit token and context efficiency**: hits spend zero provider tokens — no `runMicro`, no `llm_usage` rows, no budget-counter increments — while still counting as a model turn toward `maxTurnsPerConversation` (cap force-close applies). To keep context resent on future turns compact, a hit skips appending `npc_memory` when that cache key was already recorded in the current conversation (including the original miss that created it) or when its `memoryNote` equals the latest conversation memory row for that player/NPC; otherwise the note is written once and the key remembered for the rest of the conversation. Relationship delta/flow still apply as D27. |
 
 ## Success gates (testable)
 
@@ -54,8 +55,10 @@ Companion: [TOKEN-EFFICIENCY-PLAN.md](TOKEN-EFFICIENCY-PLAN.md) (D16–D23). Dec
    catalog, pack version or world facts produces a new key and regenerates.
 3. **No side-effect replay gate** — a reply with `proposedCommands` (e.g. heal) or `stateDeltas` is
    not cached; repeating the input calls the provider again. A cached hit performs no capability
-   command but still writes `npc_memory`, applies the cached relationship delta once per hit and
-   counts a conversation turn.
+   command but still writes `npc_memory` (unless deduped per D33), applies the cached relationship
+   delta once per hit and counts a conversation turn. Cache hits spend zero provider tokens: no
+   `llm_usage` rows, no budget-counter changes, `llmUsage` counters unchanged, while hits still
+   advance the turn counter toward `maxTurnsPerConversation` and force-close.
 4. **Flow gate** — a cached hit still honors `bounds.dialogue.maxTurnsPerConversation`
    (force-close on the last turn), appends current `lead:<id>` choices, and closes on
    `endConversation`.
@@ -294,6 +297,10 @@ input/choiceId to a topic). Every exposed input either has a provider or an expl
 
 Other audit notes:
 
+- **Token accounting on hits**: hits skip `runMicro` entirely, so no provider call, `llm_usage` row or
+  budget counter changes, yet the turn counter increments/force-closes as usual. Memory notes for a
+  cache key already recorded this conversation (or identical to the latest note) are not duplicated,
+  keeping future context compact; tests assert zero token spend across cached turns.
 - **Global signature matches global prompt**: the plan for a global entry is now collected from the
   neutralized context (same object passed to `runMicro`), so the key and the prompt see identical
   inputs; global greetings/farewells intentionally omit memory/personalization and lead choices are
