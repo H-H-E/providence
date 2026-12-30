@@ -244,6 +244,7 @@ export class StoryEngine {
   private readonly dialogueCache: DialogueCache;
   private readonly sinks = new Set<CommandSink>();
   private readonly npcTurnTails = new Map<string, Promise<void>>();
+  private readonly pendingEngagements = new Set<Promise<void>>();
   private readonly conversationTurns = new Map<string, { playerId: string; turns: number; lastAt: number }>();
   /** Cache keys already recorded in each active conversation's memory/context. */
   private readonly conversationCacheKeys = new Map<string, Set<string>>();
@@ -342,6 +343,10 @@ export class StoryEngine {
         source: "guard",
         summary: `Blocked ${emitter} emission of disallowed capability '${capability}'`,
       });
+      return null;
+    }
+    if (capability === "core:npc_engage") {
+      this.scheduleNpcEngagement(params);
       return null;
     }
     return this.emit(capability, params);
@@ -526,6 +531,31 @@ export class StoryEngine {
 
   npcKey(caseId: string | undefined, actorId: string): string {
     return caseId ? `case:${caseId}:${actorId}` : actorId;
+  }
+
+  /**
+   * Conversation instance key. Exclusive NPCs share one conversation per NPC
+   * (and case); parallel NPCs get one instance per player so turns, locks,
+   * turn counters and conversation memory never cross players.
+   */
+  conversationKey(npcKey: string, actorId: string, playerId: string): string {
+    return this.castMap.get(actorId)?.conversationMode === "parallel" ? `${npcKey}#${playerId}` : npcKey;
+  }
+
+  /** Every conversation instance key a player could hold with an actor in this case. */
+  private actorConversationKeys(
+    actorId: string,
+    playerId: string,
+    ...caseIds: Array<string | undefined>
+  ): string[] {
+    const keys = new Set<string>();
+    for (const caseId of caseIds) {
+      keys.add(this.conversationKey(this.npcKey(caseId, actorId), actorId, playerId));
+    }
+    if (this.isAdditive()) {
+      keys.add(this.conversationKey(actorId, actorId, playerId));
+    }
+    return [...keys];
   }
 
   private currentCase(playerId?: string): CaseRow | undefined {
@@ -1268,11 +1298,10 @@ export class StoryEngine {
       }
     }
     if (actorId) {
-      this.locks.release(this.npcKey(prevCaseId, actorId), player.playerId);
-      this.locks.release(this.npcKey(caseId, actorId), player.playerId);
-      this.clearConversation(this.npcKey(prevCaseId, actorId));
-      this.clearConversation(this.npcKey(caseId, actorId));
-      if (this.isAdditive()) this.clearConversation(actorId);
+      for (const key of this.actorConversationKeys(actorId, player.playerId, prevCaseId, caseId)) {
+        this.locks.release(key, player.playerId);
+        this.clearConversation(key);
+      }
     }
     this.syncJournal(player.playerId, caseId);
     this.syncShops(player.playerId, caseId);
@@ -1698,10 +1727,10 @@ export class StoryEngine {
 
       case "dialogue.close": {
         if (player && event.actorId) {
-          this.locks.release(this.npcKey(caseId, event.actorId), player.playerId);
-          if (this.isAdditive()) this.locks.release(event.actorId, player.playerId);
-          this.clearConversation(this.npcKey(caseId, event.actorId));
-          if (this.isAdditive()) this.clearConversation(event.actorId);
+          for (const key of this.actorConversationKeys(event.actorId, player.playerId, caseId)) {
+            this.locks.release(key, player.playerId);
+            this.clearConversation(key);
+          }
         }
         return;
       }
@@ -2131,21 +2160,29 @@ export class StoryEngine {
   private async handleNpcTurn(
     player: PlayerThreadRow,
     actorId: string,
-    inputKind: "interact" | "choice" | "free_text",
+    inputKind: "interact" | "choice" | "free_text" | "engage",
     playerInput: string,
     choiceId: string | undefined,
     nearbyPlayerIds: string[],
     event: EventMessage,
   ): Promise<void> {
-    const previous = this.npcTurnTails.get(actorId);
+    const caseId = this.isAdditive() ? this.currentCaseId(player.playerId) : undefined;
+    // Parallel NPCs serialize each player's own turns only, so different players
+    // can run their conversation instances for the same NPC concurrently.
+    const tailKey = this.conversationKey(
+      this.npcKey(caseId, actorId),
+      actorId,
+      player.playerId,
+    );
+    const previous = this.npcTurnTails.get(tailKey);
     let release!: () => void;
     const tail = new Promise<void>((resolve) => { release = resolve; });
-    this.npcTurnTails.set(actorId, tail);
+    this.npcTurnTails.set(tailKey, tail);
     try {
       if (previous) await previous;
       await this.handleNpcTurnSerial(player, actorId, inputKind, playerInput, choiceId, nearbyPlayerIds, event);
     } finally {
-      if (this.npcTurnTails.get(actorId) === tail) this.npcTurnTails.delete(actorId);
+      if (this.npcTurnTails.get(tailKey) === tail) this.npcTurnTails.delete(tailKey);
       release();
     }
   }
@@ -2153,7 +2190,7 @@ export class StoryEngine {
   private async handleNpcTurnSerial(
     player: PlayerThreadRow,
     actorId: string,
-    inputKind: "interact" | "choice" | "free_text",
+    inputKind: "interact" | "choice" | "free_text" | "engage",
     playerInput: string,
     choiceId: string | undefined,
     nearbyPlayerIds: string[],
@@ -2161,10 +2198,11 @@ export class StoryEngine {
   ): Promise<void> {
     const caseId = this.isAdditive() ? this.currentCaseId(player.playerId) : undefined;
     const npcSpec = this.castMap.get(actorId);
-    if (npcSpec && !this.db.getNpc(this.npcKey(caseId, actorId))) {
+    const npcStateKey = this.npcKey(caseId, actorId);
+    if (npcSpec && !this.db.getNpc(npcStateKey)) {
       this.seedNpcFor(npcSpec, caseId);
     }
-    const npcState = this.db.getNpc(this.npcKey(caseId, actorId));
+    const npcState = this.db.getNpc(npcStateKey);
     if (!npcSpec || !npcState) {
       this.emitEngine("core:dialogue_open", {
         playerId: player.playerId,
@@ -2181,8 +2219,9 @@ export class StoryEngine {
       return;
     }
 
-    // Enforce single active conversation per NPC (per case in additive mode) so memory stays strictly linear
-    const lockKey = this.npcKey(caseId, actorId);
+    // Exclusive NPCs: one active conversation per NPC (per case in additive mode)
+    // behind a busy lock. Parallel NPCs: each player has their own instance key.
+    const lockKey = this.conversationKey(npcStateKey, actorId, player.playerId);
     const lock = this.locks.acquire(lockKey, player.playerId);
     if (!lock.acquired) {
       const holder = lock.holder ? this.db.getPlayer(lock.holder)?.name ?? "another trainer" : "someone else";
@@ -2253,7 +2292,7 @@ export class StoryEngine {
       return;
     }
 
-    const droppedReason = inputKind === "interact" ? null : irrelevantReason(playerInput, maxFreeText);
+    const droppedReason = inputKind === "interact" || inputKind === "engage" ? null : irrelevantReason(playerInput, maxFreeText);
     if (droppedReason) {
       conv.turns = turnNumber;
       conv.lastAt = now;
@@ -2293,10 +2332,12 @@ export class StoryEngine {
     await this.responderPool.run(async () => {
       const currentPlayer = this.db.getPlayer(player.playerId);
       if (currentPlayer) Object.assign(player, currentPlayer);
-      const currentNpc = this.db.getNpc(lockKey);
+      const currentNpc = this.db.getNpc(npcStateKey);
       if (currentNpc) Object.assign(npcState, currentNpc);
       const activeNodes = this.getActiveNodes(caseId);
       const queryText = `${npcSpec.name} ${playerInput} ${activeNodes.map((n) => n.title).join(" ")}`;
+      // Conversation memory is keyed by the instance so parallel NPCs keep each
+      // player's instance memory separate; shared NPC state stays under npcStateKey.
       const npcMemory = this.retriever.searchNpcMemory(lockKey, queryText, 8);
       const chronicle = this.retriever.searchChronicle({
         text: queryText,
@@ -2311,7 +2352,7 @@ export class StoryEngine {
       const relationship = npcState.relationships[player.playerId] ?? 0;
       const offeredLeads = this.offeredLeadsFor(actorId, player.playerId, caseId);
 
-      if (inputKind === "interact") await this.refreshParty(player);
+      if (inputKind === "interact" || inputKind === "engage") await this.refreshParty(player);
       const partyStatus = this.partyStatusOf(player);
       const remote = this.llm.config.macro.provider !== "mock" || this.llm.config.micro.provider !== "mock";
       const topic = intent(choiceId ?? playerInput);
@@ -2515,7 +2556,7 @@ export class StoryEngine {
         if (!rejected.some((r) => r.kind === "command")) {
           this.applyStateDeltas(guarded.approvedDeltas, player.playerId, caseId);
         }
-        const freshNpc = this.db.getNpc(lockKey)!;
+        const freshNpc = this.db.getNpc(npcStateKey)!;
         const nextRel = Math.max(-5, Math.min(10, (freshNpc.relationships[player.playerId] ?? 0) + output.relationshipDelta));
         freshNpc.relationships[player.playerId] = nextRel;
         freshNpc.mood = output.tone;
@@ -2561,7 +2602,7 @@ export class StoryEngine {
         this.locks.release(lockKey, player.playerId);
         this.clearConversation(lockKey);
       } else {
-        const cap = inputKind === "interact" ? "core:dialogue_open" : "core:dialogue_update";
+        const cap = inputKind === "interact" || inputKind === "engage" ? "core:dialogue_open" : "core:dialogue_update";
         const choices = [
           ...output.choices.filter((c) => !c.id.startsWith("lead:")),
           ...offeredLeads.map((lead) => ({ id: `lead:${lead.id}`, label: lead.title })),
@@ -2858,6 +2899,69 @@ export class StoryEngine {
 
   async flushMacro(): Promise<void> {
     if (this.lastMacroPromise) await this.lastMacroPromise;
+  }
+
+  /** Awaits scheduled NPC-initiated engagements (replays and tests). */
+  async flushEngagements(): Promise<void> {
+    while (this.pendingEngagements.size > 0) {
+      await Promise.all([...this.pendingEngagements]);
+    }
+  }
+
+  /**
+   * Interprets an authorized `core:npc_engage` action: the named NPC starts a
+   * conversation with the target player through the normal NPC turn pipeline
+   * (inputKind "engage"). Parallel NPCs use a per-player instance key so an NPC
+   * can engage several players at once; exclusive NPCs skip a busy instance.
+   */
+  private scheduleNpcEngagement(params: Record<string, unknown>): void {
+    const actorId = typeof params.actorId === "string" ? params.actorId : "";
+    const playerId = typeof params.playerId === "string" ? params.playerId : "";
+    const skip = (reason: string): void => {
+      this.audit({
+        timestamp: Date.now(),
+        source: "guard",
+        summary: `NPC engagement skipped (${actorId || "?"} -> ${playerId || "?"}): ${reason}`,
+      });
+    };
+    if (!actorId || !playerId) return skip("missing actorId or playerId");
+    if (!this.castMap.has(actorId)) return skip("unknown cast actor");
+    if (!this.db.getPlayer(playerId)) return skip("unknown player");
+    if (!this.llm.canRunMicro()) return skip("interactor budget exhausted");
+    const caseId = this.isAdditive() ? this.currentCaseId(playerId) : undefined;
+    const lockKey = this.conversationKey(this.npcKey(caseId, actorId), actorId, playerId);
+    if (this.locks.holderOf(lockKey)) return skip("conversation instance is busy");
+    const task = this.runNpcEngagement(actorId, playerId).catch((err) => {
+      this.audit({
+        timestamp: Date.now(),
+        source: "guard",
+        summary: `NPC engagement failed (${actorId} -> ${playerId}): ${err instanceof Error ? err.message : String(err)}`,
+      });
+    });
+    this.pendingEngagements.add(task);
+    void task.finally(() => this.pendingEngagements.delete(task));
+  }
+
+  private async runNpcEngagement(actorId: string, playerId: string): Promise<void> {
+    const player = this.db.getPlayer(playerId);
+    if (!player) return;
+    const event: EventMessage = {
+      type: "event",
+      eventId: randomUUID(),
+      eventType: "npc.engage",
+      timestamp: Date.now(),
+      playerId,
+      playerName: player.name,
+      actorId,
+      nearbyPlayerIds: [],
+      payload: {},
+    };
+    await this.handleNpcTurn(player, actorId, "engage", "engage", undefined, [], event);
+    this.audit({
+      timestamp: Date.now(),
+      source: "deterministic",
+      summary: `NPC engagement: ${actorId} started a conversation with ${player.name}`,
+    });
   }
 
   private ambientNpcStates(): NpcStateRow[] {

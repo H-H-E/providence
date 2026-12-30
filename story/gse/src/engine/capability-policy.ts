@@ -144,6 +144,14 @@ const CONVERSATION_UI_PARAMS: CapabilityParamPolicy = {
   allowExtraKeys: true,
 };
 
+const NPC_ENGAGE_PARAMS: CapabilityParamPolicy = {
+  required: ["actorId", "playerId"],
+  patterns: { actorId: LOCAL_ID, playerId: LOCAL_ID },
+  maxStringLength: 128,
+  maxKeys: 8,
+  allowExtraKeys: false,
+};
+
 const WORLD_PARAMS: CapabilityParamPolicy = {
   maxStringLength: 240,
   maxKeys: 24,
@@ -178,6 +186,13 @@ export const CAPABILITY_POLICIES: readonly CapabilityPolicy[] = [
     summary: "Despawn a temporary story NPC.",
     protectedEntities: true,
     params: { maxStringLength: 120, maxKeys: 8, allowExtraKeys: true },
+  },
+  {
+    id: "core:npc_engage",
+    class: "conversation",
+    emitters: ["engine", "pack"],
+    summary: "Have an NPC start a conversation with a player (GSE runs the opening turn).",
+    params: NPC_ENGAGE_PARAMS,
   },
   {
     id: "core:dialogue_open",

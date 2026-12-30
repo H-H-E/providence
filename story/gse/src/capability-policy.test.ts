@@ -21,6 +21,7 @@ const ADVERTISED_CAPABILITY_IDS = [
   "core:npc_spawn",
   "core:npc_assign_zone",
   "core:npc_despawn",
+  "core:npc_engage",
   "core:dialogue_open",
   "core:dialogue_update",
   "core:dialogue_close",

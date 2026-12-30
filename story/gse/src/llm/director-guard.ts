@@ -43,7 +43,7 @@ const VALID_TOPICS: readonly DirectorTopic[] = [
   "hello",
   "talk",
 ];
-const VALID_INPUT_KINDS = new Set(["interact", "choice", "free_text"]);
+const VALID_INPUT_KINDS = new Set(["interact", "choice", "free_text", "engage"]);
 const VALID_SCOPES = new Set(["world", "player"]);
 const VALID_DELTA_OPS = new Set(["set", "increment", "append_unique"]);
 

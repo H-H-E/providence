@@ -35,7 +35,7 @@ export type DirectorTopic =
 
 export interface DirectorReviewBrief {
   npc: { id: string; name: string; role: string };
-  inputKind: "interact" | "choice" | "free_text";
+  inputKind: "interact" | "choice" | "free_text" | "engage";
   topic: DirectorTopic;
   activeNodeIds: string[];
   canon: { facts: string[]; forbiddenTopics: string[]; toneRules: string[] };

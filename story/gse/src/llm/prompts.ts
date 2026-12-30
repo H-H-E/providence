@@ -44,7 +44,7 @@ export interface MicroPromptContext {
   npcState: NpcStateRow;
   player: PlayerThreadRow;
   activeNodes: PlotNode[];
-  inputKind: "interact" | "choice" | "free_text";
+  inputKind: "interact" | "choice" | "free_text" | "engage";
   playerInput: string;
   choiceId?: string;
   npcMemory: NpcMemoryRow[];
@@ -440,6 +440,8 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
 
   if (ctx.inputKind === "interact") {
     lines.push("Right now: The player walked up to talk to you. Greet them briefly and move the current situation forward; propose an appropriate story action immediately when warranted.");
+  } else if (ctx.inputKind === "engage") {
+    lines.push("Right now: You are starting this conversation yourself. You noticed the player and spoke first — open with one short line in your own voice that gets their attention and moves the current situation forward; propose an appropriate story action immediately when warranted.");
   } else {
     const choiceTag = ctx.choiceId ? ` [choiceId: ${ctx.choiceId}]` : "";
     lines.push(`Right now: ${ctx.player.name} said: "${ctx.playerInput}"${choiceTag}`);
@@ -545,7 +547,9 @@ export function buildMicroRefineMessages(
   const userLines = [
     ctx.inputKind === "interact"
       ? `${ctx.player.name} walked up to talk to you.`
-      : `${ctx.player.name} said: "${ctx.playerInput}"`,
+      : ctx.inputKind === "engage"
+        ? `You are opening the conversation with ${ctx.player.name} — they have not spoken yet.`
+        : `${ctx.player.name} said: "${ctx.playerInput}"`,
     `Player's party: ${partyText}.`,
     ...(npc.trainerProfile
       ? [`Your own team: ${npc.trainerProfile.roster.map((r) => r.species).join(", ")}.`]

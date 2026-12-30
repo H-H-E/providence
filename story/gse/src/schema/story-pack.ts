@@ -195,6 +195,14 @@ export type Zone = z.infer<typeof ZoneSchema>;
 export const MovementModeSchema = z.enum(["anchored", "patrol", "wandering"]);
 export type MovementMode = z.infer<typeof MovementModeSchema>;
 
+/**
+ * "exclusive" keeps one active conversation per NPC (default): other players
+ * get the busy line while someone is talking. "parallel" runs one conversation
+ * instance per player so several players can talk to the same NPC at once.
+ */
+export const ConversationModeSchema = z.enum(["exclusive", "parallel"]);
+export type ConversationMode = z.infer<typeof ConversationModeSchema>;
+
 export const TrainerRosterSlotSchema = z.object({
   species: z.string().min(1),
   level: z.number().int().min(1).max(100).optional(),
@@ -222,6 +230,8 @@ export const CastMemberSchema = z.object({
   voicePrompt: z.string().min(1).max(400).optional(),
   homeZoneId: z.string().min(1),
   movementMode: MovementModeSchema.default("anchored"),
+  /** Per-player conversation instances when "parallel"; one shared conversation when "exclusive". */
+  conversationMode: ConversationModeSchema.default("exclusive"),
   appearance: z.object({
     skinPreset: z.string().default("warden"),
     badgeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#60a5fa"),

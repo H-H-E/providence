@@ -1,4 +1,4 @@
-import type { MovementMode, StoryPack, Zone } from "@providence/story/schema/story-pack";
+import type { ConversationMode, MovementMode, StoryPack, Zone } from "@providence/story/schema/story-pack";
 import {
   SIMULATION_ORIGIN,
   javaAbsHash,
@@ -35,6 +35,7 @@ export interface EffectiveCastSpawnModel {
   role: string;
   homeZoneId: string;
   movementMode: MovementMode;
+  conversationMode: ConversationMode;
   hasRule: boolean;
   ruleEnabled: boolean;
   activeInActs: number[] | null;
@@ -108,6 +109,7 @@ export function buildSpawnModel(pack: StoryPack): SpawnModel {
       role: member.role,
       homeZoneId: member.homeZoneId,
       movementMode: member.movementMode,
+      conversationMode: member.conversationMode,
       hasRule: rule !== null,
       ruleEnabled: rule ? rule.enabled !== false : true,
       activeInActs: rule?.activeInActs ? [...rule.activeInActs] : null,

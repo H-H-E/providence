@@ -1,5 +1,6 @@
 import {
   loadStoryPack,
+  type ActionSpec,
   type DeclaredVar,
   type PlotNode,
   type StoryPack,
@@ -25,6 +26,32 @@ export interface ValidationReport {
   castCount: number;
   errors: ValidationIssue[];
   warnings: ValidationIssue[];
+}
+
+function validateNpcEngageAction(
+  action: ActionSpec,
+  castIds: Set<string>,
+  location: string,
+  errors: ValidationIssue[],
+): void {
+  if (action.capability !== "core:npc_engage") return;
+  const actorId = action.params.actorId;
+  if (typeof actorId !== "string" || !castIds.has(actorId)) {
+    errors.push({
+      severity: "error",
+      code: "UNKNOWN_ENGAGE_ACTOR",
+      location,
+      message: `Action 'core:npc_engage' requires params.actorId to reference a cast member.`,
+    });
+  }
+  if (action.target === "none") {
+    errors.push({
+      severity: "error",
+      code: "ENGAGE_TARGET_MISSING",
+      location,
+      message: `Action 'core:npc_engage' needs a player target ('actor' or 'all_players').`,
+    });
+  }
 }
 
 function checkStateDelta(
@@ -747,6 +774,7 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
           message: `Static action capability '${action.capability}' is not allowed for the pack emitter.`,
         });
       }
+      validateNpcEngageAction(action, castIds, `plot.${node.id}.entryActions`, errors);
     }
 
     for (const obj of node.objectives) {
@@ -828,6 +856,7 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
             message: `Static action capability '${action.capability}' is not allowed for the pack emitter.`,
           });
         }
+        validateNpcEngageAction(action, castIds, `plot.${node.id}.${o.id}.actions`, errors);
       }
     }
 

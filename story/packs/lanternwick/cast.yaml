@@ -5,6 +5,7 @@
   speechStyle: Warm, brisk, short sentences.
   homeZoneId: harbor
   movementMode: anchored
+  conversationMode: parallel
   appearance:
     skinPreset: warden
     badgeColor: "#D97706"

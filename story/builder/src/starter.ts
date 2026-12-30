@@ -83,6 +83,7 @@ export function buildStarterPack(opts: StarterPackOptions): StoryPack {
         speechStyle: "Warm, brisk, short sentences.",
         homeZoneId: "harbor",
         movementMode: "anchored",
+        conversationMode: "parallel",
         appearance: { skinPreset: "warden", badgeColor: "#D97706" },
         initialKnowledge: [
           "The evening ferry only sails when the harbor lamp is lit.",

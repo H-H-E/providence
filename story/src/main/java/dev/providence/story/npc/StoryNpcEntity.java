@@ -25,8 +25,10 @@ import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * Custom NeoForge humanoid Story NPC decoupled from Cobblemon NPC internals so
@@ -50,6 +52,8 @@ public class StoryNpcEntity extends PathfinderMob {
     private boolean protectedNpc = true;
     private String zoneId = "";
     private List<int[]> patrolWaypoints = new ArrayList<>();
+    /** Players with an open dialogue instance for this NPC (several for parallel-conversation NPCs). */
+    private final Set<String> talkingPlayers = new HashSet<>();
 
     public StoryNpcEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -94,6 +98,7 @@ public class StoryNpcEntity extends PathfinderMob {
     public String badgeColor() { return entityData.get(DATA_BADGE_COLOR); }
     public String movementMode() { return entityData.get(DATA_MOVEMENT_MODE); }
     public String talkingTo() { return entityData.get(DATA_TALKING_TO); }
+    public boolean hasTalkers() { return !talkingPlayers.isEmpty(); }
     public String shopId() { return entityData.get(DATA_SHOP_ID); }
     public String shopMode() { return entityData.get(DATA_SHOP_MODE); }
     public String zoneId() { return zoneId; }
@@ -147,8 +152,24 @@ public class StoryNpcEntity extends PathfinderMob {
         }
     }
 
-    public void setTalkingTo(String playerUuid) {
-        entityData.set(DATA_TALKING_TO, playerUuid == null ? "" : playerUuid);
+    public void addTalker(String playerUuid) {
+        if (playerUuid == null || playerUuid.isBlank()) return;
+        talkingPlayers.add(playerUuid);
+        entityData.set(DATA_TALKING_TO, playerUuid);
+    }
+
+    public void removeTalker(String playerUuid) {
+        if (playerUuid != null) talkingPlayers.remove(playerUuid);
+        if (talkingPlayers.isEmpty()) {
+            entityData.set(DATA_TALKING_TO, "");
+        } else {
+            entityData.set(DATA_TALKING_TO, talkingPlayers.iterator().next());
+        }
+    }
+
+    public void clearTalkers() {
+        talkingPlayers.clear();
+        entityData.set(DATA_TALKING_TO, "");
     }
 
     @Override
@@ -233,7 +254,7 @@ public class StoryNpcEntity extends PathfinderMob {
 
         @Override
         public boolean canUse() {
-            if (!npc.talkingTo().isEmpty() || npc.homePos.equals(BlockPos.ZERO)) return false;
+            if (npc.hasTalkers() || npc.homePos.equals(BlockPos.ZERO)) return false;
             if (cooldown > 0) {
                 cooldown--;
                 return false;

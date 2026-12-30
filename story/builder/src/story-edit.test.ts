@@ -145,6 +145,57 @@ describe("story.edit validation and change sets", () => {
     expect(project.validation.valid).toBe(true);
   });
 
+  it("edits cast conversationMode and validates core:npc_engage actions", async () => {
+    const setMode = await edit([{ op: "set", path: "cast[id=lamplighter].conversationMode", value: "parallel" }]);
+    expect(setMode.ok, JSON.stringify(setMode)).toBe(true);
+    if (!setMode.ok) return;
+    const modeData = setMode.data as {
+      changeSetId: string;
+      files: Array<{ path: string; diff: string }>;
+      validation: { valid: boolean };
+    };
+    expect(modeData.validation.valid).toBe(true);
+    expect(modeData.files.map((f) => f.path)).toEqual(["cast.yaml"]);
+    expect(modeData.files[0]!.diff).toContain("conversationMode: parallel");
+    expect(applyChangeSet(modeData.changeSetId).ok).toBe(true);
+    expect(loadStoryPack(projectDir).cast.find((c) => c.id === "lamplighter")!.conversationMode).toBe("parallel");
+
+    const badMode = await edit([{ op: "set", path: "cast[id=lamplighter].conversationMode", value: "shared" }]);
+    expect(badMode.ok).toBe(false);
+    if (!badMode.ok) expect(badMode.error).toContain("schema");
+
+    const engage = await edit([
+      {
+        op: "set",
+        path: "plot.nodes[id=harbor].outcomes[id=take_key].actions",
+        value: [{ capability: "core:npc_engage", params: { actorId: "keeper" }, target: "actor" }],
+      },
+    ]);
+    expect(engage.ok, JSON.stringify(engage)).toBe(true);
+    if (!engage.ok) return;
+    const engageData = engage.data as { changeSetId: string; validation: { valid: boolean } };
+    expect(engageData.validation.valid).toBe(true);
+    expect(applyChangeSet(engageData.changeSetId).ok).toBe(true);
+    expect(
+      loadStoryPack(projectDir).plot.nodes.find((n) => n.id === "harbor")!.outcomes.find((o) => o.id === "take_key")!.actions[0],
+    ).toEqual({ capability: "core:npc_engage", params: { actorId: "keeper" }, target: "actor" });
+
+    const badEngage = await edit([
+      {
+        op: "set",
+        path: "plot.nodes[id=harbor].outcomes[id=take_key].actions",
+        value: [{ capability: "core:npc_engage", params: { actorId: "nobody" }, target: "none" }],
+      },
+    ]);
+    expect(badEngage.ok).toBe(false);
+    if (!badEngage.ok) {
+      expect(badEngage.error).toContain("validation");
+      const details = JSON.stringify(badEngage.details);
+      expect(details).toContain("UNKNOWN_ENGAGE_ACTOR");
+      expect(details).toContain("ENGAGE_TARGET_MISSING");
+    }
+  });
+
   it("rejects invalid schema edits without proposing", async () => {
     const result = await edit([{ op: "set", path: "manifest.id", value: "Bad ID!" }]);
     expect(result.ok).toBe(false);

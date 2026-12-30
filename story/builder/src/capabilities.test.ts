@@ -84,6 +84,12 @@ describe("builder capability policy catalog", () => {
     expect(battle.setup).toEqual(["cast.trainerProfile"]);
     expect(battle.approval.micro).toBe("director");
 
+    const engage = catalog.find((entry) => entry.id === "core:npc_engage")!;
+    expect(engage.class).toBe("conversation");
+    expect(engage.emitters).toEqual(["engine", "pack"]);
+    expect(engage.approval.pack).toBe("none");
+    expect(engage.params).not.toBeNull();
+
     const grant = catalog.find((entry) => entry.id === "core:item_grant")!;
     expect(grant.budget).toBe("grant");
     expect(grant.approval.micro).toBe("director");
@@ -240,7 +246,9 @@ describe("starter and sample pack capability allowlists", () => {
     const lamplighter = pack.cast.find((c) => c.id === "lamplighter")!;
     expect(keeper.shopId).toBe("harbor_store");
     expect(keeper.capabilities).toEqual(["shop:open_shop", "cobblemon:heal_party"]);
+    expect(keeper.conversationMode).toBe("parallel");
     expect(lamplighter.capabilities).toEqual(["cobblemon:heal_party"]);
+    expect(lamplighter.conversationMode).toBe("exclusive");
     for (const member of pack.cast) {
       expect(Array.isArray(member.capabilities), member.id).toBe(true);
       for (const id of member.capabilities!) {
@@ -260,6 +268,7 @@ describe("starter and sample pack capability allowlists", () => {
     const lamplighter = pack.cast.find((c) => c.id === "lamplighter")!;
     expect(keeper.shopId).toBe("harbor_store");
     expect(keeper.capabilities).toEqual(["shop:open_shop", "cobblemon:heal_party"]);
+    expect(keeper.conversationMode).toBe("parallel");
     expect(lamplighter.capabilities).toEqual(["cobblemon:heal_party"]);
     for (const member of pack.cast) {
       expect(Array.isArray(member.capabilities), member.id).toBe(true);
@@ -276,6 +285,8 @@ describe("starter and sample pack capability allowlists", () => {
   it("keeps story.edit description pointing at cast capabilities paths", () => {
     const tool = getTool("story.edit");
     expect(tool?.description).toContain("cast[id=keeper].capabilities");
+    expect(tool?.description).toContain("cast[id=keeper].conversationMode");
+    expect(tool?.description).toContain("core:npc_engage");
   });
 });
 

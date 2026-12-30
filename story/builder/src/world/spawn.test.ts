@@ -105,6 +105,7 @@ describe("spawn.show", () => {
     expect(keeper).toMatchObject({
       homeZoneId: "harbor",
       movementMode: "anchored",
+      conversationMode: "parallel",
       hasRule: true,
       ruleEnabled: true,
       activeInActs: [1, 2],
@@ -117,6 +118,7 @@ describe("spawn.show", () => {
     expect(lamplighter).toMatchObject({
       homeZoneId: "lighthouse",
       movementMode: "patrol",
+      conversationMode: "exclusive",
       activeInActs: [1, 2],
       allowedMovementModes: ["patrol"],
       patrolWaypoints: [

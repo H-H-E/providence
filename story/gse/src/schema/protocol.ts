@@ -186,6 +186,12 @@ export const CORE_CAPABILITIES: CapabilityDescriptor[] = [
     tags: ["core", "npc"],
   },
   {
+    id: "core:npc_engage",
+    description: "Have an NPC start a conversation with a player (the GSE opens the dialogue with an NPC-first turn).",
+    parameters: { actorId: "string", playerId: "string" },
+    tags: ["core", "npc"],
+  },
+  {
     id: "core:dialogue_open",
     description: "Open or refresh the NPC dialogue UI for a player.",
     parameters: {

@@ -33,6 +33,9 @@ public final class CapabilityDispatcher {
             new CapabilityHandler.Descriptor("core:npc_despawn", "Despawn a temporary story NPC.",
                     Map.of("actorId", "string"),
                     List.of("core", "npc")),
+            new CapabilityHandler.Descriptor("core:npc_engage", "Have an NPC start a conversation with a player (handled by the GSE dialogue flow, never dispatched to the adapter).",
+                    Map.of("actorId", "string", "playerId", "string"),
+                    List.of("core", "npc")),
             new CapabilityHandler.Descriptor("core:dialogue_open", "Open the NPC dialogue UI for a player.",
                     Map.of("playerId", "string", "actorId", "string", "text", "string", "choices", "array"),
                     List.of("core", "ui")),
@@ -204,7 +207,7 @@ public final class CapabilityDispatcher {
         if (p == null) return CapabilityHandler.CommandResult.failure("Player offline");
         String actorId = params.get("actorId").getAsString();
         StoryNpcEntity npc = npcs.find(actorId);
-        if (npc != null) npc.setTalkingTo(p.getUUID().toString());
+        if (npc != null) npc.addTalker(p.getUUID().toString());
         List<Payloads.ChoiceEntry> choices = new ArrayList<>();
         if (params.has("choices") && params.get("choices").isJsonArray()) {
             for (JsonElement el : params.getAsJsonArray("choices")) {
@@ -248,7 +251,7 @@ public final class CapabilityDispatcher {
         ServerPlayer p = findPlayer(params.get("playerId").getAsString());
         String actorId = params.get("actorId").getAsString();
         StoryNpcEntity npc = npcs.find(actorId);
-        if (npc != null) npc.setTalkingTo("");
+        if (npc != null) npc.removeTalker(params.get("playerId").getAsString());
         if (p != null && canSend(p, Payloads.CloseDialoguePayload.TYPE)) {
             PacketDistributor.sendToPlayer(p, new Payloads.CloseDialoguePayload(
                     actorId,

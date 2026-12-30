@@ -504,7 +504,7 @@ public final class Providence {
 
         StoryNpcEntity source = rt.npcs.find(actorId);
         if ("close".equals(kind)) {
-            if (source != null && player.getUUID().toString().equals(source.talkingTo())) source.setTalkingTo("");
+            if (source != null) source.removeTalker(player.getUUID().toString());
             if (player.isSpectator() || !rt.client.participates(player.getUUID().toString())) return;
             if (!rt.client.isConnected()) return;
             if (!rt.inboundDialogue.allow(player.getUUID())) return;
