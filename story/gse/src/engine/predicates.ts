@@ -4,6 +4,8 @@ export interface PredicateContext {
   getFact(scope: "world" | "player", key: string, playerId?: string): unknown;
   isNodeCompleted(nodeId: string): boolean;
   playerHasTag(playerId: string | undefined, tag: string): boolean;
+  /** Number of players in the current case (legacy: all known players) carrying the tag. */
+  countPlayersWithTag(tag: string): number;
   playerId?: string;
 }
 
@@ -46,6 +48,10 @@ export function evaluatePredicate(predicate: Predicate | undefined, ctx: Predica
   }
   if ("playerHasTag" in predicate) {
     return ctx.playerHasTag(ctx.playerId, predicate.playerHasTag);
+  }
+  if ("countPlayers" in predicate) {
+    const { tag, op, value } = predicate.countPlayers;
+    return compareFact(ctx.countPlayersWithTag(tag), op, value);
   }
   const actual = ctx.getFact(predicate.fact.scope, predicate.fact.key, ctx.playerId);
   return compareFact(actual, predicate.fact.op, predicate.fact.value);

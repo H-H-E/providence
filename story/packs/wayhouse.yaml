@@ -1,0 +1,146 @@
+manifest:
+  id: wayhouse
+  version: 1.0.0
+  title: The Wayhouse
+  description: A roadside inn beside a flooded cellar and a silent mill. Help is welcome, but nobody is required to give it.
+  entryNodeId: cellar
+bounds:
+  canon:
+    facts:
+      - id: flood
+        statement: The Wayhouse cellar floods every spring when the millpond rises.
+      - id: wheel
+        statement: The old mill wheel has stood silent since the winter floods.
+    toneRules:
+      - Speak plainly, like a villager at the end of a long day.
+      - Mention weather, work and neighbors more than grand plans.
+  capabilities:
+    allowlist: ['core:*']
+    denylist: ['core:npc_despawn']
+  statePolicy:
+    declared:
+      cellar_state:
+        scope: world
+        type: enum
+        values: [flooded, patched, drained]
+        default: flooded
+        description: How the flooded Wayhouse cellar was left after a case.
+      mill_state:
+        scope: world
+        type: enum
+        values: [silent, patched, rebuilt]
+        default: silent
+        description: Whether the silent mill wheel runs again after a case.
+  convergence: {}
+zones:
+  - {id: wayhouse, name: The Wayhouse, description: A low stone inn with a fire in the common room., stagingHint: {kind: near_player}}
+  - {id: cellar, name: The Cellar, description: A low stone cellar where spring water creeps across the floor., stagingHint: {kind: near_player}}
+  - {id: millpond, name: The Millpond, description: A still pond beside the old mill, its sluice gate half sunk in reeds., stagingHint: {kind: near_player}}
+  - {id: mill, name: The Mill Floor, description: Dust, grain sacks and the jammed gearing of the old mill wheel., stagingHint: {kind: near_player}}
+cast:
+  - id: innkeeper
+    name: Mara
+    role: Innkeeper
+    persona: Practical and tired from hauling buckets, but too proud to demand help.
+    speechStyle: Warm, brisk, short sentences.
+    homeZoneId: wayhouse
+    initialKnowledge:
+      - The cellar floods every spring when the millpond rises.
+      - Two pairs of hands can bail the cellar long before one tired innkeeper could.
+    agenda: Keep the Wayhouse dry before the guests wake.
+    appearance: {skinPreset: warden, badgeColor: '#D97706'}
+  - id: miller
+    name: Corwin
+    role: Miller
+    persona: Quietly stubborn about the mill and slow to ask anyone for anything.
+    speechStyle: Dry, deliberate, fond of understatement.
+    homeZoneId: millpond
+    initialKnowledge:
+      - The mill wheel has not turned since the winter floods.
+      - The millpond's water level decides whether the cellar drains.
+    agenda: Get the silent mill wheel turning before morning.
+    appearance: {skinPreset: leader, badgeColor: '#2563EB'}
+leads:
+  - id: cellar
+    actorId: innkeeper
+    nodeId: cellar
+    title: Check the flooded cellar
+    description: Mara asks you to look at the water creeping across the Wayhouse cellar floor.
+  - id: mill
+    actorId: miller
+    nodeId: mill
+    title: Look into the silent wheel
+    description: Corwin wants a hand with the old mill wheel that stopped after the winter floods.
+plot:
+  nodes:
+    - id: cellar
+      act: 1
+      title: The flooded cellar
+      summary: Water is rising in the Wayhouse cellar. Two helpers finish it at once; one can still patch it alone.
+      mode: multi_path
+      objectives:
+        - id: check_cellar
+          scope: shared
+          title: Check the flooded cellar
+          description: Walk down into the Wayhouse cellar and see how bad the water is.
+          zoneId: cellar
+      outcomes:
+        - id: cellar_coop
+          label: Two sets of hands bail the cellar
+          agentSelectable: false
+          condition:
+            countPlayers: {tag: 'visited:cellar', op: gte, value: 2}
+          stateDeltas:
+            - {scope: world, key: cellar_state, op: set, value: drained, reason: 'two helpers bailed the cellar dry'}
+          nextNodeIds: [mill]
+          summaryTemplate: Together they bail the cellar dry and find the sluice gate jammed open with reeds.
+        - id: cellar_solo
+          label: One pair of hands patches the cellar
+          agentSelectable: false
+          condition:
+            all:
+              - {playerHasTag: 'visited:cellar'}
+              - {playerHasTag: 'visited:millpond'}
+          stateDeltas:
+            - {scope: world, key: cellar_state, op: set, value: patched, reason: 'one helper patched the cellar with a board from the millpond bank'}
+          nextNodeIds: [mill]
+          summaryTemplate: Alone, the cellar is patched with a borrowed board from the millpond bank.
+    - id: mill
+      act: 2
+      title: The silent wheel
+      summary: The mill wheel is jammed. Two helpers can raise it; one can force it alone with an extra look at the wheel.
+      mode: multi_path
+      objectives:
+        - id: check_wheel
+          scope: shared
+          title: Look into the silent wheel
+          description: Visit the millpond and study why the old wheel will not turn.
+          zoneId: millpond
+      outcomes:
+        - id: mill_coop
+          label: Two helpers raise the wheel
+          agentSelectable: false
+          condition:
+            countPlayers: {tag: 'visited:millpond', op: gte, value: 2}
+          stateDeltas:
+            - {scope: world, key: mill_state, op: set, value: rebuilt, reason: 'two helpers raised the wheel together'}
+          nextNodeIds: [dawn]
+          summaryTemplate: With two pairs of hands the wheel turns freely and the mill sings again.
+        - id: mill_solo
+          label: One worker forces the wheel
+          agentSelectable: false
+          condition:
+            all:
+              - {playerHasTag: 'visited:millpond'}
+              - {playerHasTag: 'visited:mill'}
+          stateDeltas:
+            - {scope: world, key: mill_state, op: set, value: patched, reason: 'one worker forced the wheel with a fresh pin'}
+          nextNodeIds: [dawn]
+          summaryTemplate: Alone, the wheel is patched with a fresh pin and turns, roughly, until dawn.
+    - id: dawn
+      act: 3
+      title: Dawn at the Wayhouse
+      summary: Morning comes to the Wayhouse, and the work of the night is done.
+      mode: multi_path
+      isEnding: true
+      outcomes: []

@@ -30,6 +30,8 @@ export interface MicroPromptContext {
   worldFacts: Array<{ key: string; kind: string; value: unknown }>;
   capabilities: Array<{ id: string; description: string; parameters: Record<string, unknown> }>;
   relationship: number;
+  /** Leads this NPC can offer right now (deterministic choices are appended by the engine). */
+  offeredLeads?: Array<{ id: string; title: string }>;
   /** "empty" = confirmed no Pokémon; "unknown" = party never read from the game. */
   partyStatus?: "empty" | "nonempty" | "unknown";
 }
@@ -260,6 +262,14 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
     lines.push(`Recent memory with them:\n${ctx.npcMemory.slice(0, 5).map((m) => `- ${m.content}`).join("\n")}`);
   } else {
     lines.push("Recent memory with them: First time meeting.");
+  }
+
+  if (ctx.offeredLeads && ctx.offeredLeads.length > 0) {
+    lines.push(
+      `Leads you can offer (the player may accept them from the dialogue choices; do not invent choices for them):\n${ctx.offeredLeads
+        .map((l) => `- ${l.title}`)
+        .join("\n")}`,
+    );
   }
 
   if (ctx.inputKind === "interact") {

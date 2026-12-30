@@ -180,7 +180,8 @@ export type Predicate =
       };
     }
   | { nodeCompleted: string }
-  | { playerHasTag: string };
+  | { playerHasTag: string }
+  | { countPlayers: { tag: string; op: FactOperator; value: number } };
 
 export const PredicateSchema: z.ZodType<Predicate, z.ZodTypeDef, unknown> = z.lazy(() =>
   z.union([
@@ -197,6 +198,13 @@ export const PredicateSchema: z.ZodType<Predicate, z.ZodTypeDef, unknown> = z.la
     }),
     z.object({ nodeCompleted: z.string().min(1) }),
     z.object({ playerHasTag: z.string().min(1) }),
+    z.object({
+      countPlayers: z.object({
+        tag: z.string().min(1),
+        op: FactOperatorSchema,
+        value: z.number(),
+      }),
+    }),
   ]),
 );
 
@@ -314,6 +322,16 @@ export const MapSettingsSchema = z.object({
 });
 export type MapSettings = z.infer<typeof MapSettingsSchema>;
 
+export const LeadSchema = z.object({
+  id: z.string().regex(/^[a-z0-9_-]+$/).max(40),
+  actorId: z.string().min(1),
+  nodeId: z.string().min(1),
+  title: z.string().min(1).max(80),
+  description: z.string().min(1),
+  requires: PredicateSchema.optional(),
+});
+export type Lead = z.infer<typeof LeadSchema>;
+
 export const StoryPackSchema = z.object({
   manifest: ManifestSchema,
   bounds: BoundsSchema,
@@ -322,6 +340,7 @@ export const StoryPackSchema = z.object({
   plot: z.object({
     nodes: z.array(PlotNodeSchema).min(1),
   }),
+  leads: z.array(LeadSchema).default([]),
   map: MapSettingsSchema.optional(),
 });
 export type StoryPack = z.infer<typeof StoryPackSchema>;

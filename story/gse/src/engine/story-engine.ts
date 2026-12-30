@@ -1,10 +1,10 @@
 import { Council } from "../campaigns/council.js";
 import type { Campaign } from "../campaigns/adapt.js";
 import { randomUUID } from "node:crypto";
-import type { ActionSpec, CastMember, OutcomeSpec, PlotNode, StateDelta, StoryPack } from "../schema/story-pack.js";
+import type { ActionSpec, CastMember, Lead, OutcomeSpec, PlotNode, StateDelta, StoryPack } from "../schema/story-pack.js";
 import type { ProposedCommand } from "../schema/agent-io.js";
 import type { CommandMessage, EventMessage, ModToGseMessage, GseToModMessage } from "../schema/protocol.js";
-import { GseDatabase, type PlayerThreadRow } from "../memory/database.js";
+import { GseDatabase, type CaseRow, type NpcStateRow, type PlayerThreadRow } from "../memory/database.js";
 import { HybridRetriever } from "../memory/retriever.js";
 import { LlmClient } from "../llm/provider.js";
 import { BoundsGuard } from "./bounds-guard.js";
@@ -157,46 +157,93 @@ export class StoryEngine {
     if (this.auditLog.length > 200) this.auditLog.shift();
   }
 
+  /** Additive (no campaign) mode uses case-scoped state and leads; campaign mode keeps the legacy council path. */
+  private isAdditive(): boolean {
+    return !this.campaign;
+  }
+
+  caseWorldId(caseId: string): string {
+    return `case:${caseId}`;
+  }
+
+  worldScope(caseId?: string): string {
+    return caseId ? `case:${caseId}:world` : "world";
+  }
+
+  playerScope(caseId: string | undefined, playerId: string): string {
+    return caseId ? `case:${caseId}:player:${playerId}` : `player:${playerId}`;
+  }
+
+  npcKey(caseId: string | undefined, actorId: string): string {
+    return caseId ? `case:${caseId}:${actorId}` : actorId;
+  }
+
+  private currentCase(playerId?: string): CaseRow | undefined {
+    if (!this.isAdditive() || !playerId) return undefined;
+    return this.db.findOpenCaseForPlayer(this.worldId, playerId) ?? undefined;
+  }
+
+  private currentCaseId(playerId?: string): string | undefined {
+    return this.currentCase(playerId)?.caseId;
+  }
+
+  private seedNpcFor(c: CastMember, caseId?: string): void {
+    const key = this.npcKey(caseId, c.id);
+    this.db.upsertNpc({
+      npcId: key,
+      zoneId: c.homeZoneId,
+      movementMode: c.movementMode,
+      agenda: c.agenda,
+      mood: "calm",
+      beliefs: [...c.initialKnowledge],
+      relationships: {},
+      updatedAt: Date.now(),
+    });
+    for (const note of c.initialKnowledge) {
+      this.db.addNpcMemory(key, "directive", note, null, ["initial", c.homeZoneId]);
+    }
+  }
+
+  private seedDeclaredWorldFacts(caseId?: string): void {
+    const scope = this.worldScope(caseId);
+    for (const fact of this.pack.bounds.canon.facts) {
+      this.db.setFact(scope, `canon.${fact.id}`, "canon", fact.statement, "story pack canon");
+    }
+    for (const [key, spec] of Object.entries(this.pack.bounds.statePolicy.declared)) {
+      if (spec.scope === "world") {
+        this.db.setFact(scope, key, "declared", spec.default, "story pack default");
+      }
+    }
+  }
+
+  private seedPlayerDeclaredFacts(caseId: string | undefined, playerId: string): void {
+    const scope = this.playerScope(caseId, playerId);
+    for (const [key, spec] of Object.entries(this.pack.bounds.statePolicy.declared)) {
+      if (spec.scope === "player" && !this.db.getFact(scope, key)) {
+        this.db.setFact(scope, key, "declared", spec.default, "story pack default");
+      }
+    }
+  }
+
   private ensureInitialized(): void {
     const existing = this.db.getWorld(this.worldId);
     if (existing) return;
+    const additive = this.isAdditive();
+    const entry = this.nodeMap.get(this.pack.manifest.entryNodeId);
 
     this.db.transaction(() => {
-      for (const fact of this.pack.bounds.canon.facts) {
-        this.db.setFact("world", `canon.${fact.id}`, "canon", fact.statement, "story pack canon");
-      }
-      for (const [key, spec] of Object.entries(this.pack.bounds.statePolicy.declared)) {
-        if (spec.scope === "world") {
-          this.db.setFact("world", key, "declared", spec.default, "story pack default");
-        }
-      }
-      for (const c of this.pack.cast) {
-        this.db.upsertNpc({
-          npcId: c.id,
-          zoneId: c.homeZoneId,
-          movementMode: c.movementMode,
-          agenda: c.agenda,
-          mood: "calm",
-          beliefs: [...c.initialKnowledge],
-          relationships: {},
-          updatedAt: Date.now(),
-        });
-        for (const note of c.initialKnowledge) {
-          this.db.addNpcMemory(c.id, "directive", note, null, ["initial", c.homeZoneId]);
-        }
-      }
-      const entry = this.nodeMap.get(this.pack.manifest.entryNodeId);
-      const activeNodeIds = entry ? [entry.id] : [];
-      const nodeEnteredAt = entry ? { [entry.id]: 0 } : {};
+      this.seedDeclaredWorldFacts();
+      for (const c of this.pack.cast) this.seedNpcFor(c);
       this.db.upsertWorld({
         worldId: this.worldId,
         storyId: this.pack.manifest.id,
         storyVersion: this.pack.manifest.version,
         act: entry?.act ?? 1,
         clockSec: 0,
-        activeNodeIds,
+        // Additive ambient world carries no plot; cases carry their own world rows.
+        activeNodeIds: additive ? [] : entry ? [entry.id] : [],
         completedNodeIds: [],
-        nodeEnteredAt,
+        nodeEnteredAt: additive || !entry ? {} : { [entry.id]: 0 },
         escalationTiers: {},
       });
       this.db.addChronicle(
@@ -209,12 +256,12 @@ export class StoryEngine {
     });
   }
 
-  getWorldState() {
-    return this.db.getWorld(this.worldId)!;
+  getWorldState(caseId?: string) {
+    return this.db.getWorld(caseId ? this.caseWorldId(caseId) : this.worldId)!;
   }
 
-  getActiveNodes(): PlotNode[] {
-    return this.getWorldState()
+  getActiveNodes(caseId?: string): PlotNode[] {
+    return this.getWorldState(caseId)
       .activeNodeIds.map((id) => this.nodeMap.get(id))
       .filter((n): n is PlotNode => Boolean(n));
   }
@@ -244,25 +291,23 @@ export class StoryEngine {
       updatedAt: Date.now(),
     };
     this.db.upsertPlayer(created);
-    for (const [key, spec] of Object.entries(this.pack.bounds.statePolicy.declared)) {
-      if (spec.scope === "player") {
-        this.db.setFact(`player:${playerId}`, key, "declared", spec.default, "story pack default");
-      }
-    }
+    this.seedPlayerDeclaredFacts(undefined, playerId);
     return created;
   }
 
-  private predicateCtx(playerId?: string): PredicateContext {
-    const w = this.getWorldState();
+  private predicateCtx(playerId?: string, caseId?: string): PredicateContext {
+    const w = this.getWorldState(caseId);
     const completed = new Set(w.completedNodeIds);
+    const worldScope = this.worldScope(caseId);
     return {
       playerId,
       getFact: (scope, key, pid) => {
-        if (scope === "world" && key === "council_resolved" && this.council) return !this.council.blocksEnding();
-        if (scope === "player" && pid) {
-          return this.db.getFact(`player:${pid}`, key)?.value;
+        if (scope === "world") {
+          if (key === "council_resolved" && this.council) return !this.council.blocksEnding();
+          return this.db.getFact(worldScope, key)?.value;
         }
-        return this.db.getFact("world", key)?.value;
+        if (!pid) return undefined;
+        return this.db.getFact(this.playerScope(caseId, pid), key)?.value;
       },
       isNodeCompleted: (id) => completed.has(id),
       playerHasTag: (pid, tag) => {
@@ -270,12 +315,24 @@ export class StoryEngine {
         const p = this.db.getPlayer(pid);
         return Boolean(p?.tags.includes(tag) || p?.badges.includes(tag));
       },
+      countPlayersWithTag: (tag) => {
+        if (this.isAdditive()) {
+          if (!caseId) return 0;
+          return this.db
+            .listCaseMembers(caseId)
+            .map((id) => this.db.getPlayer(id))
+            .filter((p): p is PlayerThreadRow => Boolean(p?.tags.includes(tag))).length;
+        }
+        return this.db.listPlayers().filter((p) => p.tags.includes(tag)).length;
+      },
     };
   }
 
-  private applyStateDeltas(deltas: StateDelta[], playerId?: string): void {
+  private applyStateDeltas(deltas: StateDelta[], playerId?: string, caseId?: string): void {
     for (const delta of deltas) {
-      const scope = delta.scope === "player" && playerId ? `player:${playerId}` : "world";
+      const scope = delta.scope === "player" && playerId
+        ? this.playerScope(caseId, playerId)
+        : this.worldScope(caseId);
       const existing = this.db.getFact(scope, delta.key);
       const declared = this.pack.bounds.statePolicy.declared[delta.key];
       const kind = declared ? "declared" : "emergent";
@@ -299,10 +356,17 @@ export class StoryEngine {
     }
   }
 
-  private executeStaticActions(actions: ActionSpec[], actorPlayerId?: string): void {
+  private executeStaticActions(actions: ActionSpec[], actorPlayerId?: string, caseId?: string): void {
     for (const action of actions) {
       if (!this.capabilities.isActive(action.capability)) continue;
       if (action.target === "all_players") {
+        if (this.isAdditive()) {
+          const ids = caseId ? this.db.listCaseMembers(caseId) : [];
+          for (const id of ids) {
+            this.emit(action.capability, { ...action.params, playerId: id });
+          }
+          continue;
+        }
         const players = this.db.listPlayers();
         if (players.length === 0) {
           this.emit(action.capability, { ...action.params });
@@ -340,7 +404,9 @@ export class StoryEngine {
       this.worldId = msg.worldId || this.worldId;
       this.ensureInitialized();
       this.capabilities.registerFromHello(msg.capabilities, msg.eventTypes);
-      this.council = await Council.open(this.db, this.campaign, this.pack, msg, this.capabilities, this.llm);
+      if (this.campaign) {
+        this.council = await Council.open(this.db, this.campaign, this.pack, msg, this.capabilities, this.llm);
+      }
       for (const p of msg.onlinePlayers) {
         const row = this.ensurePlayer(p.playerId, p.name);
         if (p.zoneId) {
@@ -427,13 +493,120 @@ export class StoryEngine {
     if (update.refresh) for (const p of this.db.listPlayers()) this.syncJournal(p.playerId);
   }
 
+  /** Leads an actor can offer a player right now (additive mode only). */
+  private offeredLeadsFor(actorId: string, playerId: string, caseId?: string): Lead[] {
+    if (!this.isAdditive()) return [];
+    const world = caseId ? this.db.getWorld(this.caseWorldId(caseId)) : null;
+    const ctx = this.predicateCtx(playerId, caseId);
+    return this.pack.leads.filter((lead) => {
+      if (lead.actorId !== actorId) return false;
+      if (world && (world.activeNodeIds.includes(lead.nodeId) || world.completedNodeIds.includes(lead.nodeId))) {
+        return false;
+      }
+      return evaluatePredicate(lead.requires, ctx);
+    });
+  }
+
+  private seedCaseState(caseId: string, playerId: string, node: PlotNode | undefined, lead: Lead): void {
+    this.seedDeclaredWorldFacts(caseId);
+    this.seedPlayerDeclaredFacts(caseId, playerId);
+    for (const c of this.pack.cast) this.seedNpcFor(c, caseId);
+    const act = node?.act ?? this.nodeMap.get(this.pack.manifest.entryNodeId)?.act ?? 1;
+    this.db.upsertWorld({
+      worldId: this.caseWorldId(caseId),
+      storyId: this.pack.manifest.id,
+      storyVersion: this.pack.manifest.version,
+      act,
+      clockSec: 0,
+      activeNodeIds: node ? [node.id] : [],
+      completedNodeIds: [],
+      nodeEnteredAt: node ? { [node.id]: 0 } : {},
+      escalationTiers: {},
+    });
+    this.db.addChronicle(
+      act,
+      "story_start",
+      `Case "${lead.title}" opened at '${node?.title ?? lead.nodeId}'.`,
+      ["start", "case", lead.id],
+      node?.id ?? null,
+      [playerId],
+      caseId,
+    );
+  }
+
+  private activateLeadNode(caseId: string, lead: Lead): void {
+    const w = this.db.getWorld(this.caseWorldId(caseId));
+    if (!w) return;
+    if (w.completedNodeIds.includes(lead.nodeId) || w.activeNodeIds.includes(lead.nodeId)) return;
+    const node = this.nodeMap.get(lead.nodeId);
+    this.db.upsertWorld({
+      ...w,
+      act: Math.max(w.act, node?.act ?? w.act),
+      activeNodeIds: [...w.activeNodeIds, lead.nodeId],
+      nodeEnteredAt: { ...w.nodeEnteredAt, [lead.nodeId]: w.clockSec },
+    });
+  }
+
+  /**
+   * Conversation opt-in: accepting a lead activates the node in the player's open case,
+   * joins an open case opened by the same lead, or opens a fresh case.
+   */
+  private acceptLead(player: PlayerThreadRow, actorId: string | undefined, leadId: string): boolean {
+    if (!this.isAdditive()) return false;
+    const lead = this.pack.leads.find((l) => l.id === leadId);
+    if (!lead) return false;
+    const prevCaseId = this.currentCaseId(player.playerId);
+    const open = this.db.findOpenCaseForPlayer(this.worldId, player.playerId);
+    let caseId: string;
+    if (open) {
+      caseId = open.caseId;
+      this.seedPlayerDeclaredFacts(caseId, player.playerId);
+      this.activateLeadNode(caseId, lead);
+    } else {
+      const shared = this.db.findOpenCaseByLead(this.worldId, lead.id);
+      if (shared) {
+        caseId = shared.caseId;
+        this.db.addCaseMember(caseId, player.playerId);
+        this.seedPlayerDeclaredFacts(caseId, player.playerId);
+        this.activateLeadNode(caseId, lead);
+      } else {
+        caseId = randomUUID();
+        const node = this.nodeMap.get(lead.nodeId);
+        const now = Date.now();
+        this.db.transaction(() => {
+          this.db.createCase({
+            caseId,
+            adapterWorldId: this.worldId,
+            leadId: lead.id,
+            title: lead.title,
+            createdAt: now,
+            closedAt: null,
+          });
+          this.db.addCaseMember(caseId, player.playerId, now);
+          this.seedCaseState(caseId, player.playerId, node, lead);
+        });
+      }
+    }
+    if (actorId) {
+      this.locks.release(this.npcKey(prevCaseId, actorId), player.playerId);
+      this.locks.release(this.npcKey(caseId, actorId), player.playerId);
+    }
+    this.syncJournal(player.playerId, caseId);
+    this.syncObjectiveWaypoint(player.playerId, undefined, caseId);
+    if (actorId) {
+      this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason: "lead_accepted" });
+    }
+    return true;
+  }
+
   /** Main event handler: deterministic rules run first; LLMs are invoked only when needed. */
   async handleEvent(event: EventMessage): Promise<void> {
     const player = event.playerId ? this.ensurePlayer(event.playerId, event.playerName) : undefined;
-    const w = this.getWorldState();
+    const caseId = this.isAdditive() ? this.currentCaseId(player?.playerId) : undefined;
+    const w = this.getWorldState(caseId);
 
     if (event.eventType.startsWith("council.")) {
-      if (!player) return;
+      if (!this.campaign || !player) return;
       if (!this.council && this.capabilities.isActive("core:objective_notify")) {
         this.emit("core:objective_notify", { playerId: player.playerId, title: "Council",
           description: "Enable a campaign with --campaign <config>." });
@@ -449,13 +622,15 @@ export class StoryEngine {
           if (this.capabilities.isActive("cobblemon:inspect_party")) {
             this.emit("cobblemon:inspect_party", { playerId: player.playerId });
           }
-          const entry = this.getActiveNodes()[0];
-          if (entry?.objectives[0] && this.capabilities.isActive("core:objective_notify")) {
-            this.emit("core:objective_notify", {
-              playerId: player.playerId,
-              title: entry.objectives[0].title,
-              description: entry.objectives[0].description,
-            });
+          if (!this.isAdditive()) {
+            const entry = this.getActiveNodes()[0];
+            if (entry?.objectives[0] && this.capabilities.isActive("core:objective_notify")) {
+              this.emit("core:objective_notify", {
+                playerId: player.playerId,
+                title: entry.objectives[0].title,
+                description: entry.objectives[0].description,
+              });
+            }
           }
           this.syncObjectiveWaypoint(player.playerId);
         }
@@ -475,9 +650,12 @@ export class StoryEngine {
           if (!player.tags.includes(tag)) player.tags.push(tag);
           player.updatedAt = Date.now();
           this.db.upsertPlayer(player);
-          this.db.setFact(`player:${player.playerId}`, `emergent.last_zone`, "emergent", zoneId, "zone entered");
-          this.evaluateTransitions(player.playerId);
-          this.syncJournal(player.playerId);
+          // Ambient (no-case) additive players leave story facts untouched.
+          if (!this.isAdditive() || caseId) {
+            this.db.setFact(this.playerScope(caseId, player.playerId), `emergent.last_zone`, "emergent", zoneId, "zone entered");
+          }
+          this.evaluateTransitions(player.playerId, caseId);
+          this.syncJournal(player.playerId, caseId);
         }
         return;
       }
@@ -492,7 +670,7 @@ export class StoryEngine {
           if (typeof event.payload.pokedexCaught === "number") player.pokedexCaught = event.payload.pokedexCaught;
           player.updatedAt = Date.now();
           this.db.upsertPlayer(player);
-          this.evaluateTransitions(player.playerId);
+          this.evaluateTransitions(player.playerId, caseId);
         }
         for (const wake of this.partyWaiters.get(event.playerId ?? "") ?? []) wake();
         if (event.playerId) this.partyWaiters.delete(event.playerId);
@@ -521,8 +699,8 @@ export class StoryEngine {
           }
           player.updatedAt = Date.now();
           this.db.upsertPlayer(player);
-          const prev = Number(this.db.getFact(`player:${player.playerId}`, "captures")?.value ?? 0);
-          this.db.setFact(`player:${player.playerId}`, "captures", "declared", prev + 1, `captured ${species}`);
+          const prev = Number(this.db.getFact(this.playerScope(caseId, player.playerId), "captures")?.value ?? 0);
+          this.db.setFact(this.playerScope(caseId, player.playerId), "captures", "declared", prev + 1, `captured ${species}`);
           this.db.addChronicle(
             w.act,
             "capture",
@@ -530,9 +708,10 @@ export class StoryEngine {
             ["capture", species.toLowerCase(), ...(storyTag ? [storyTag] : [])],
             w.activeNodeIds[0] ?? null,
             [player.playerId],
+            caseId ?? null,
           );
-          this.evaluateTransitions(player.playerId);
-          this.syncJournal(player.playerId);
+          this.evaluateTransitions(player.playerId, caseId);
+          this.syncJournal(player.playerId, caseId);
         }
         return;
       }
@@ -546,11 +725,11 @@ export class StoryEngine {
           const species = String(event.payload.species ?? "unknown");
           if (event.eventType === "cobblemon:pokemon_evolved") {
             player.tags = [...new Set([...player.tags, `evolved:${species.toLowerCase()}`])];
-            this.db.addChronicle(w.act, "evolution", `${player.name}'s Pokémon evolved into ${species}.`, ["evolution", species.toLowerCase()], null, [player.playerId]);
+            this.db.addChronicle(w.act, "evolution", `${player.name}'s Pokémon evolved into ${species}.`, ["evolution", species.toLowerCase()], null, [player.playerId], caseId ?? null);
           }
           player.updatedAt = Date.now();
           this.db.upsertPlayer(player);
-          this.evaluateTransitions(player.playerId);
+          this.evaluateTransitions(player.playerId, caseId);
         }
         return;
       }
@@ -564,7 +743,7 @@ export class StoryEngine {
           const won = event.eventType === "cobblemon:battle_victory";
           if (actorId && npc) {
             this.db.addNpcMemory(
-              actorId,
+              this.npcKey(caseId, actorId),
               "witnessed",
               `${player.name} ${won ? "defeated" : event.eventType === "cobblemon:battle_lost" ? "lost to" : "fled from"} ${npc.name} in battle.`,
               player.playerId,
@@ -572,21 +751,23 @@ export class StoryEngine {
             );
           }
           if (won && actorId) {
-            this.db.setFact(`player:${player.playerId}`, `defeated_${actorId}`, "emergent", true, "battle victory");
+            this.db.setFact(this.playerScope(caseId, player.playerId), `defeated_${actorId}`, "emergent", true, "battle victory");
             if (npc?.trainerProfile?.badgeId) {
               const badgeId = npc.trainerProfile.badgeId;
               if (!player.badges.includes(badgeId)) player.badges.push(badgeId);
               const badgeCount = player.badges.length;
-              this.db.setFact(`player:${player.playerId}`, "badges_count", "declared", badgeCount, `earned ${badgeId}`);
-              const globalBadges = Math.max(Number(this.db.getFact("world", "badges_count")?.value ?? 0), badgeCount);
-              this.db.setFact("world", "badges_count", "declared", globalBadges, `${player.name} earned ${badgeId}`);
+              this.db.setFact(this.playerScope(caseId, player.playerId), "badges_count", "declared", badgeCount, `earned ${badgeId}`);
+              const globalBadges = Math.max(Number(this.db.getFact(this.worldScope(caseId), "badges_count")?.value ?? 0), badgeCount);
+              this.db.setFact(this.worldScope(caseId), "badges_count", "declared", globalBadges, `${player.name} earned ${badgeId}`);
               if (this.pack.bounds.statePolicy.declared[badgeId]) {
-                this.db.setFact("world", badgeId, "declared", true, `${player.name} defeated ${npc.name}`);
+                this.db.setFact(this.worldScope(caseId), badgeId, "declared", true, `${player.name} defeated ${npc.name}`);
               }
-              this.emit("core:world_announce", {
-                text: `${player.name} earned the ${badgeId.replace(/_/g, " ")} from ${npc.name}!`,
-                tone: "victory",
-              });
+              if (!this.isAdditive()) {
+                this.emit("core:world_announce", {
+                  text: `${player.name} earned the ${badgeId.replace(/_/g, " ")} from ${npc.name}!`,
+                  tone: "victory",
+                });
+              }
             }
             this.db.addChronicle(
               w.act,
@@ -595,6 +776,7 @@ export class StoryEngine {
               ["battle", "victory", actorId],
               w.activeNodeIds[0] ?? null,
               [player.playerId],
+              caseId ?? null,
             );
           } else {
             this.db.addChronicle(
@@ -604,13 +786,14 @@ export class StoryEngine {
               ["battle", event.eventType, ...(actorId ? [actorId] : [])],
               w.activeNodeIds[0] ?? null,
               [player.playerId],
+              caseId ?? null,
             );
-            this.scheduleMacro(`battle_lost:${actorId ?? "unknown"}`);
+            this.scheduleMacro(`battle_lost:${actorId ?? "unknown"}`, undefined, caseId);
           }
           player.updatedAt = Date.now();
           this.db.upsertPlayer(player);
-          this.evaluateTransitions(player.playerId);
-          this.syncJournal(player.playerId);
+          this.evaluateTransitions(player.playerId, caseId);
+          this.syncJournal(player.playerId, caseId);
         }
         return;
       }
@@ -619,6 +802,10 @@ export class StoryEngine {
       case "dialogue.choice":
       case "dialogue.free_text": {
         if (!player || !event.actorId) return;
+        if (event.eventType === "dialogue.choice" && typeof event.payload.choiceId === "string" && event.payload.choiceId.startsWith("lead:")) {
+          const leadId = event.payload.choiceId.slice("lead:".length);
+          if (this.acceptLead(player, event.actorId, leadId)) return;
+        }
         const inputKind =
           event.eventType === "npc.interact"
             ? "interact"
@@ -638,7 +825,8 @@ export class StoryEngine {
 
       case "dialogue.close": {
         if (player && event.actorId) {
-          this.locks.release(event.actorId, player.playerId);
+          this.locks.release(this.npcKey(caseId, event.actorId), player.playerId);
+          if (this.isAdditive()) this.locks.release(event.actorId, player.playerId);
         }
         return;
       }
@@ -656,8 +844,13 @@ export class StoryEngine {
             } else if (known.title !== title) {
               known.title = title;
             }
+            // Deterministic tag so pack predicates/tags can observe advancements.
+            const tag = `advancement:${id}`;
+            if (!player.tags.includes(tag)) player.tags.push(tag);
             player.updatedAt = Date.now();
             this.db.upsertPlayer(player);
+            this.evaluateTransitions(player.playerId, caseId);
+            if (this.isAdditive()) this.syncJournal(player.playerId, caseId);
           }
         }
         return;
@@ -672,8 +865,13 @@ export class StoryEngine {
             const prev = player.craftHistory.find((c) => c.itemId === itemId);
             const rest = player.craftHistory.filter((c) => c.itemId !== itemId);
             player.craftHistory = [{ itemId, count: (prev?.count ?? 0) + count, lastAt: now }, ...rest].slice(0, 32);
+            // Deterministic tag so pack predicates/tags can observe crafted items.
+            const tag = `crafted:${itemId}`;
+            if (!player.tags.includes(tag)) player.tags.push(tag);
             player.updatedAt = now;
             this.db.upsertPlayer(player);
+            this.evaluateTransitions(player.playerId, caseId);
+            if (this.isAdditive()) this.syncJournal(player.playerId, caseId);
           }
         }
         return;
@@ -685,7 +883,7 @@ export class StoryEngine {
           source: "deterministic",
           summary: `Recorded custom event '${event.eventType}'`,
         });
-        this.evaluateTransitions(player?.playerId);
+        this.evaluateTransitions(player?.playerId, caseId);
       }
     }
   }
@@ -721,8 +919,12 @@ export class StoryEngine {
     nearbyPlayerIds: string[],
     event: EventMessage,
   ): Promise<void> {
+    const caseId = this.isAdditive() ? this.currentCaseId(player.playerId) : undefined;
     const npcSpec = this.castMap.get(actorId);
-    const npcState = this.db.getNpc(actorId);
+    if (npcSpec && !this.db.getNpc(this.npcKey(caseId, actorId))) {
+      this.seedNpcFor(npcSpec, caseId);
+    }
+    const npcState = this.db.getNpc(this.npcKey(caseId, actorId));
     if (!npcSpec || !npcState) {
       this.emit("core:dialogue_open", {
         playerId: player.playerId,
@@ -739,8 +941,9 @@ export class StoryEngine {
       return;
     }
 
-    // Enforce single active conversation per NPC so memory stays strictly linear
-    const lock = this.locks.acquire(actorId, player.playerId);
+    // Enforce single active conversation per NPC (per case in additive mode) so memory stays strictly linear
+    const lockKey = this.npcKey(caseId, actorId);
+    const lock = this.locks.acquire(lockKey, player.playerId);
     if (!lock.acquired) {
       const holder = lock.holder ? this.db.getPlayer(lock.holder)?.name ?? "another trainer" : "someone else";
       this.emit("core:dialogue_open", {
@@ -762,21 +965,23 @@ export class StoryEngine {
     await this.responderPool.run(async () => {
       const currentPlayer = this.db.getPlayer(player.playerId);
       if (currentPlayer) Object.assign(player, currentPlayer);
-      const currentNpc = this.db.getNpc(actorId);
+      const currentNpc = this.db.getNpc(lockKey);
       if (currentNpc) Object.assign(npcState, currentNpc);
-      const activeNodes = this.getActiveNodes();
+      const activeNodes = this.getActiveNodes(caseId);
       const queryText = `${npcSpec.name} ${playerInput} ${activeNodes.map((n) => n.title).join(" ")}`;
-      const npcMemory = this.retriever.searchNpcMemory(actorId, queryText, 8);
+      const npcMemory = this.retriever.searchNpcMemory(lockKey, queryText, 8);
       const chronicle = this.retriever.searchChronicle({
         text: queryText,
         tags: [actorId, player.zoneId ?? "", ...activeNodes.map((n) => n.id)].filter(Boolean),
         limit: 5,
+        caseId: this.isAdditive() ? (caseId ?? null) : undefined,
       });
       const worldFacts = this.db
-        .listFacts("world")
+        .listFacts(this.worldScope(caseId))
         .filter((f) => f.kind !== "canon")
         .map((f) => ({ key: f.key, kind: f.kind, value: f.value }));
       const relationship = npcState.relationships[player.playerId] ?? 0;
+      const offeredLeads = this.offeredLeadsFor(actorId, player.playerId, caseId);
 
       if (inputKind === "interact") await this.refreshParty(player);
       const partyStatus = this.partyStatusOf(player);
@@ -786,7 +991,7 @@ export class StoryEngine {
         partyStatus,
         pack: this.pack,
         npcSpec,
-        npcState: { ...npcState, relationships: {} },
+        npcState: { ...npcState, npcId: actorId, relationships: {} },
         player: remote ? aliasPlayer(player, "traveller") : player,
         activeNodes,
         inputKind,
@@ -797,10 +1002,11 @@ export class StoryEngine {
         worldFacts: remote ? [] : worldFacts,
         capabilities: this.capabilities.promptCatalog(),
         relationship,
+        offeredLeads: offeredLeads.map((l) => ({ id: l.id, title: l.title })),
       };
       const { output: draft, source } = await this.llm.runMicro(microContext);
 
-      const beatBucket = `beat:${activeNodes[0]?.id ?? "free"}`;
+      const beatBucket = `beat:${caseId ? caseId + ":" : ""}${activeNodes[0]?.id ?? "free"}`;
       const maxPartyLevel = player.party.reduce((m, p) => Math.max(m, p.level), 0);
       const review = await this.llm.reviewNpcActions(microContext, draft.proposedCommands);
       const hydrationRejected: typeof review.rejected = [];
@@ -816,6 +1022,7 @@ export class StoryEngine {
       const guarded = this.guard.validate({
         beatBucket,
         playerId: player.playerId,
+        caseId,
         maxPartyLevel: maxPartyLevel || undefined,
         partyStatus,
         activeNodes,
@@ -829,15 +1036,15 @@ export class StoryEngine {
 
       this.db.transaction(() => {
         if (!rejected.some((r) => r.kind === "command")) {
-          this.applyStateDeltas(guarded.approvedDeltas, player.playerId);
+          this.applyStateDeltas(guarded.approvedDeltas, player.playerId, caseId);
         }
-        const freshNpc = this.db.getNpc(actorId)!;
+        const freshNpc = this.db.getNpc(lockKey)!;
         const nextRel = Math.max(-5, Math.min(10, (freshNpc.relationships[player.playerId] ?? 0) + output.relationshipDelta));
         freshNpc.relationships[player.playerId] = nextRel;
         freshNpc.mood = output.tone;
         freshNpc.updatedAt = Date.now();
         this.db.upsertNpc(freshNpc);
-        this.db.addNpcMemory(actorId, "conversation", output.memoryNote, player.playerId, [player.name, inputKind, actorId]);
+        this.db.addNpcMemory(lockKey, "conversation", output.memoryNote, player.playerId, [player.name, inputKind, actorId]);
       });
 
       this.audit({
@@ -862,9 +1069,13 @@ export class StoryEngine {
           allowFreeText: false,
         });
         this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason: "ended" });
-        this.locks.release(actorId, player.playerId);
+        this.locks.release(lockKey, player.playerId);
       } else {
         const cap = inputKind === "interact" ? "core:dialogue_open" : "core:dialogue_update";
+        const choices = [
+          ...output.choices.filter((c) => !c.id.startsWith("lead:")),
+          ...offeredLeads.map((lead) => ({ id: `lead:${lead.id}`, label: lead.title })),
+        ];
         this.emit(cap, {
           playerId: player.playerId,
           actorId,
@@ -874,7 +1085,7 @@ export class StoryEngine {
           badgeColor: npcSpec.appearance.badgeColor,
           text: output.spokenText,
           tone: output.tone,
-          choices: output.choices,
+          choices,
           allowFreeText: true,
         });
       }
@@ -898,7 +1109,7 @@ export class StoryEngine {
           excerpt,
         });
         this.db.addNpcMemory(
-          actorId,
+          lockKey,
           "overheard",
           `${listeners.length} nearby trainer(s) overheard ${npcSpec.name} telling ${player.name}: ${output.spokenText.slice(0, 90)}`,
           null,
@@ -906,18 +1117,22 @@ export class StoryEngine {
         );
       }
 
-      this.evaluateTransitions(player.playerId);
-      this.syncJournal(player.playerId);
+      this.evaluateTransitions(player.playerId, caseId);
+      this.syncJournal(player.playerId, caseId);
     });
   }
 
   /** Evaluates deterministic outcome predicates on active nodes and advances the plot graph. */
-  evaluateTransitions(playerId?: string): string[] {
+  evaluateTransitions(playerId?: string, caseId?: string): string[] {
+    const effectiveCaseId = this.isAdditive()
+      ? (caseId ?? (playerId ? this.currentCaseId(playerId) : undefined))
+      : undefined;
+    if (this.isAdditive() && !effectiveCaseId) return [];
     const transitioned: string[] = [];
     let guard = 0;
     while (guard++ < 8) {
-      const w = this.getWorldState();
-      const ctx = this.predicateCtx(playerId);
+      const w = this.getWorldState(effectiveCaseId);
+      const ctx = this.predicateCtx(playerId, effectiveCaseId);
       let advanced = false;
 
       for (const nodeId of [...w.activeNodeIds]) {
@@ -925,8 +1140,8 @@ export class StoryEngine {
         if (!node || node.isEnding) continue;
         const matched = node.outcomes.find((o) =>
           o.condition && evaluatePredicate(o.condition, ctx));
-        if (matched && !this.endingLocked(matched)) {
-          this.completeOutcome(node, matched, playerId);
+        if (matched && !this.endingLocked(matched, effectiveCaseId)) {
+          this.completeOutcome(node, matched, playerId, effectiveCaseId);
           transitioned.push(`${node.id}:${matched.id}`);
           advanced = true;
           break;
@@ -937,14 +1152,19 @@ export class StoryEngine {
     return transitioned;
   }
 
-  private endingLocked(outcome: OutcomeSpec): boolean {
-    return outcome.nextNodeIds.some(id => this.nodeMap.get(id)?.isEnding) && (this.council?.blocksEnding() ?? !!this.campaign);
+  private endingLocked(outcome: OutcomeSpec, caseId?: string): boolean {
+    if (this.isAdditive()) return false;
+    const locked = outcome.nextNodeIds.some(id => this.nodeMap.get(id)?.isEnding) &&
+      (this.council?.blocksEnding() ?? !!this.campaign);
+    void caseId;
+    return locked;
   }
 
-  completeOutcome(node: PlotNode, outcome: OutcomeSpec, playerId?: string): void {
+  completeOutcome(node: PlotNode, outcome: OutcomeSpec, playerId?: string, caseId?: string): void {
     // Both automatic predicates and director proposals converge here.
-    if (this.endingLocked(outcome)) return;
-    const w = this.getWorldState();
+    const effectiveCaseId = this.isAdditive() ? (caseId ?? this.currentCaseId(playerId)) : undefined;
+    if (this.endingLocked(outcome, effectiveCaseId)) return;
+    const w = this.getWorldState(effectiveCaseId);
     const nextActive = w.activeNodeIds.filter((id) => id !== node.id);
     const completed = w.completedNodeIds.includes(node.id)
       ? w.completedNodeIds
@@ -969,8 +1189,12 @@ export class StoryEngine {
       }
     }
 
+    const recipients = this.isAdditive()
+      ? (effectiveCaseId ? this.db.listCaseMembers(effectiveCaseId) : [])
+      : this.db.listPlayers().map((p) => p.playerId);
+
     this.db.transaction(() => {
-      this.applyStateDeltas(outcome.stateDeltas, playerId);
+      this.applyStateDeltas(outcome.stateDeltas, playerId, effectiveCaseId);
       this.db.upsertWorld({
         ...w,
         act: maxAct,
@@ -985,6 +1209,7 @@ export class StoryEngine {
         ["plot", node.id, outcome.id],
         node.id,
         playerId ? [playerId] : [],
+        effectiveCaseId ?? null,
       );
     });
 
@@ -994,10 +1219,10 @@ export class StoryEngine {
       summary: `Plot transition ${node.id} --(${outcome.id})--> [${outcome.nextNodeIds.join(", ")}]`,
     });
 
-    this.executeStaticActions(outcome.actions, playerId);
+    this.executeStaticActions(outcome.actions, playerId, effectiveCaseId);
     for (const nextNode of newlyEntered) {
-      this.executeStaticActions(nextNode.entryActions, playerId);
-      if (nextNode.objectives[0] && this.capabilities.isActive("core:objective_notify")) {
+      this.executeStaticActions(nextNode.entryActions, playerId, effectiveCaseId);
+      if (!this.isAdditive() && nextNode.objectives[0] && this.capabilities.isActive("core:objective_notify")) {
         for (const p of this.db.listPlayers()) {
           this.emit("core:objective_notify", {
             playerId: p.playerId,
@@ -1006,30 +1231,39 @@ export class StoryEngine {
           });
         }
       }
-      this.scheduleMacro(`node_entered:${nextNode.id}`);
+      this.scheduleMacro(`node_entered:${nextNode.id}`, undefined, effectiveCaseId);
     }
 
-    for (const p of this.db.listPlayers()) {
-      this.syncJournal(p.playerId);
+    const updatedActive = nextActive
+      .map((id) => this.nodeMap.get(id))
+      .filter((n): n is PlotNode => Boolean(n));
+    const reachedEnding = updatedActive.length > 0 && updatedActive.every((n) => n.isEnding);
+    if (this.isAdditive() && effectiveCaseId && reachedEnding) {
+      this.db.closeCase(effectiveCaseId);
     }
 
-    const updatedActive = this.getActiveNodes();
-    if (updatedActive.length > 0 && updatedActive.every((n) => n.isEnding)) {
+    for (const pid of recipients) {
+      this.syncJournal(pid, effectiveCaseId);
+    }
+
+    if (reachedEnding) {
       if (this.capabilities.isActive("core:waypoint_clear")) {
-        for (const p of this.db.listPlayers()) {
-          this.emit("core:waypoint_clear", { playerId: p.playerId });
+        for (const pid of recipients) {
+          this.emit("core:waypoint_clear", { playerId: pid });
         }
       }
     } else if (newlyEntered.length > 0) {
-      for (const p of this.db.listPlayers()) {
-        this.syncObjectiveWaypoint(p.playerId, newlyEntered);
+      for (const pid of recipients) {
+        this.syncObjectiveWaypoint(pid, newlyEntered, effectiveCaseId);
       }
     }
   }
 
-  private syncObjectiveWaypoint(playerId: string, preferredNodes?: PlotNode[]): void {
+  private syncObjectiveWaypoint(playerId: string, preferredNodes?: PlotNode[], caseId?: string): void {
     if (!this.capabilities.isActive("core:waypoint_set")) return;
-    const candidates = preferredNodes ?? this.getActiveNodes();
+    const effectiveCaseId = this.isAdditive() ? (caseId ?? this.currentCaseId(playerId)) : undefined;
+    if (this.isAdditive() && !effectiveCaseId) return;
+    const candidates = preferredNodes ?? this.getActiveNodes(effectiveCaseId);
     const obj = candidates
       .flatMap((n) => n.objectives)
       .find((o) => Boolean(o.zoneId || o.actorId));
@@ -1037,7 +1271,7 @@ export class StoryEngine {
     const zoneId =
       obj.zoneId ??
       (obj.actorId
-        ? (this.db.getNpc(obj.actorId)?.zoneId ?? this.castMap.get(obj.actorId)?.homeZoneId)
+        ? (this.db.getNpc(this.npcKey(effectiveCaseId, obj.actorId))?.zoneId ?? this.castMap.get(obj.actorId)?.homeZoneId)
         : undefined);
     if (!zoneId) return;
     this.emit("core:waypoint_set", {
@@ -1049,8 +1283,10 @@ export class StoryEngine {
   }
 
   /** Advances the world clock (seconds) and triggers forced-node convergence escalations when players drift. */
-  async advanceClock(deltaSec: number): Promise<void> {
-    const w = this.getWorldState();
+  async advanceClock(deltaSec: number, caseId?: string): Promise<void> {
+    const effectiveCaseId = this.isAdditive() ? caseId : undefined;
+    if (this.isAdditive() && !effectiveCaseId) return;
+    const w = this.getWorldState(effectiveCaseId);
     const nextClock = w.clockSec + Math.max(0, Math.floor(deltaSec));
     const escalationTiers = { ...w.escalationTiers };
     const rules = this.pack.bounds.convergence.escalationRules;
@@ -1075,29 +1311,52 @@ export class StoryEngine {
 
     this.db.upsertWorld({ ...w, clockSec: nextClock, escalationTiers });
     if (triggerDirective && triggerNodeId) {
-      await this.runMacroNow(`forced_drift:${triggerNodeId}`, triggerDirective);
+      await this.runMacroNow(`forced_drift:${triggerNodeId}`, triggerDirective, effectiveCaseId);
     }
   }
 
-  private scheduleMacro(trigger: string, escalationDirective?: string): void {
+  private scheduleMacro(trigger: string, escalationDirective?: string, caseId?: string): void {
     if (this.macroInFlight) return;
-    this.lastMacroPromise = this.runMacroNow(trigger, escalationDirective).catch(() => {});
+    this.lastMacroPromise = this.runMacroNow(trigger, escalationDirective, caseId).catch(() => {});
   }
 
   async flushMacro(): Promise<void> {
     if (this.lastMacroPromise) await this.lastMacroPromise;
   }
 
-  async runMacroNow(trigger: string, escalationDirective?: string): Promise<void> {
+  private ambientNpcStates(): NpcStateRow[] {
+    return this.pack.cast.flatMap((c) => {
+      const state = this.db.getNpc(c.id);
+      return state ? [{ ...state, npcId: c.id }] : [];
+    });
+  }
+
+  private caseNpcStates(caseId: string): NpcStateRow[] {
+    return this.pack.cast.flatMap((c) => {
+      const state = this.db.getNpc(this.npcKey(caseId, c.id));
+      return state ? [{ ...state, npcId: c.id }] : [];
+    });
+  }
+
+  async runMacroNow(trigger: string, escalationDirective?: string, caseId?: string): Promise<void> {
     if (this.macroInFlight) return;
     this.macroInFlight = true;
     try {
-      const w = this.getWorldState();
-      const activeNodes = this.getActiveNodes();
-      const npcs = this.db.listNpcs();
-      const players = this.db.listPlayers();
+      const effectiveCaseId = this.isAdditive() ? caseId : undefined;
+      const w = this.getWorldState(effectiveCaseId);
+      const activeNodes = this.getActiveNodes(effectiveCaseId);
+      const npcs = this.isAdditive()
+        ? (effectiveCaseId ? this.caseNpcStates(effectiveCaseId) : this.ambientNpcStates())
+        : this.db.listNpcs();
+      const players = this.isAdditive()
+        ? (effectiveCaseId
+            ? this.db.listCaseMembers(effectiveCaseId)
+                .map((id) => this.db.getPlayer(id))
+                .filter((p): p is PlayerThreadRow => Boolean(p))
+            : [])
+        : this.db.listPlayers();
       const worldFacts = this.db
-        .listFacts("world")
+        .listFacts(this.worldScope(effectiveCaseId))
         .filter((f) => f.kind !== "canon")
         .map((f) => ({ key: f.key, kind: f.kind, value: f.value }));
 
@@ -1115,9 +1374,10 @@ export class StoryEngine {
         escalationDirective,
       });
 
-      const beatBucket = `beat:${activeNodes[0]?.id ?? "macro"}`;
+      const beatBucket = `beat:${effectiveCaseId ? effectiveCaseId + ":" : ""}${activeNodes[0]?.id ?? "macro"}`;
       const guarded = this.guard.validate({
         beatBucket,
+        caseId: effectiveCaseId,
         activeNodes,
         deltas: output.stateDeltas,
         commands: output.proposedCommands.filter(c => c.capability === "core:world_announce"),
@@ -1125,9 +1385,10 @@ export class StoryEngine {
       });
 
       this.db.transaction(() => {
-        this.applyStateDeltas(guarded.approvedDeltas);
+        this.applyStateDeltas(guarded.approvedDeltas, undefined, effectiveCaseId);
         for (const upd of output.npcUpdates) {
-          const npc = this.db.getNpc(upd.npcId);
+          const key = this.npcKey(effectiveCaseId, upd.npcId);
+          const npc = this.db.getNpc(key);
           if (!npc) continue;
           if (upd.agenda) npc.agenda = upd.agenda;
           if (upd.mood) npc.mood = upd.mood;
@@ -1135,7 +1396,7 @@ export class StoryEngine {
             npc.zoneId = upd.zoneId;
             if (this.capabilities.isActive("core:npc_assign_zone")) {
               this.emit("core:npc_assign_zone", {
-                actorId: npc.npcId,
+                actorId: upd.npcId,
                 zoneId: upd.zoneId,
                 movementMode: upd.movementMode ?? npc.movementMode,
               });
@@ -1144,24 +1405,25 @@ export class StoryEngine {
           if (upd.movementMode) npc.movementMode = upd.movementMode;
           if (upd.knowledgeNote) {
             npc.beliefs = [...npc.beliefs.slice(-15), upd.knowledgeNote];
-            this.db.addNpcMemory(npc.npcId, "directive", upd.knowledgeNote, null, ["macro", trigger]);
+            this.db.addNpcMemory(key, "directive", upd.knowledgeNote, null, ["macro", trigger]);
           }
           npc.updatedAt = Date.now();
           this.db.upsertNpc(npc);
         }
         if (output.chronicleEntry) {
-          this.db.addChronicle(w.act, "macro", output.chronicleEntry, ["macro", trigger], activeNodes[0]?.id ?? null);
+          this.db.addChronicle(w.act, "macro", output.chronicleEntry, ["macro", trigger], activeNodes[0]?.id ?? null, [], effectiveCaseId ?? null);
         }
       });
 
       for (const cmd of guarded.approvedCommands) {
+        if (this.isAdditive() && cmd.capability === "core:world_announce") continue;
         this.emit(cmd.capability, cmd.params);
       }
 
       for (const prop of guarded.approvedOutcomes) {
         const node = this.nodeMap.get(prop.nodeId);
         const outcome = node?.outcomes.find((o) => o.id === prop.outcomeId);
-        if (node && outcome) this.completeOutcome(node, outcome);
+        if (node && outcome) this.completeOutcome(node, outcome, undefined, effectiveCaseId);
       }
 
       this.audit({
@@ -1175,10 +1437,79 @@ export class StoryEngine {
     }
   }
 
-  syncJournal(playerId: string): void {
+  private journalNpcs(states: NpcStateRow[], playerId: string) {
+    return states.map((n) => {
+      const spec = this.castMap.get(n.npcId);
+      return {
+        npcId: n.npcId,
+        name: spec?.name ?? n.npcId,
+        role: spec?.role ?? "",
+        zoneId: n.zoneId,
+        mood: n.mood,
+        relationship: n.relationships[playerId] ?? 0,
+        skinPreset: spec?.appearance.skinPreset ?? "warden",
+        badgeColor: spec?.appearance.badgeColor ?? "#E0A43B",
+      };
+    });
+  }
+
+  syncJournal(playerId: string, caseId?: string): void {
     if (!this.capabilities.isActive("core:journal_sync")) return;
     const player = this.db.getPlayer(playerId);
     if (!player) return;
+    if (this.isAdditive()) {
+      const effectiveCaseId = caseId ?? this.currentCaseId(playerId);
+      if (effectiveCaseId) {
+        const w = this.getWorldState(effectiveCaseId);
+        const activeNodes = this.getActiveNodes(effectiveCaseId);
+        const objectives = activeNodes.flatMap((n) =>
+          n.objectives.map((o) => ({
+            id: o.id,
+            title: o.title,
+            description: o.description,
+            scope: o.scope,
+            ...(o.zoneId ? { zoneId: o.zoneId } : {}),
+            ...(o.actorId ? { actorId: o.actorId } : {}),
+          })),
+        );
+        if (objectives.length === 0 && activeNodes.length > 0 && activeNodes.some((n) => !n.isEnding)) {
+          const caseRow = this.db.getCase(effectiveCaseId);
+          const lead = caseRow?.leadId ? this.pack.leads.find((l) => l.id === caseRow.leadId) : undefined;
+          if (lead) {
+            objectives.push({
+              id: `lead:${lead.id}`,
+              title: lead.title,
+              description: lead.description,
+              scope: "player" as const,
+            });
+          }
+        }
+        const chronicle = this.db.recentChronicle(8, effectiveCaseId).map((c) => c.summary);
+        const npcs = this.journalNpcs(this.caseNpcStates(effectiveCaseId), playerId);
+        this.emit("core:journal_sync", {
+          playerId,
+          storyTitle: this.pack.manifest.title,
+          act: w.act,
+          activeNodeIds: w.activeNodeIds,
+          objectives,
+          milestones: player.badges,
+          chronicle,
+          npcs,
+        });
+        return;
+      }
+      this.emit("core:journal_sync", {
+        playerId,
+        storyTitle: this.pack.manifest.title,
+        act: this.getWorldState().act,
+        activeNodeIds: [],
+        objectives: [],
+        milestones: player.badges,
+        chronicle: [],
+        npcs: this.journalNpcs(this.ambientNpcStates(), playerId),
+      });
+      return;
+    }
     const w = this.getWorldState();
     const activeNodes = this.getActiveNodes();
     const objectives = activeNodes.flatMap((n) =>
@@ -1197,19 +1528,7 @@ export class StoryEngine {
       else objectives.unshift(own);
     }
     const chronicle = [...(this.council?.notes(playerId) ?? []), ...this.db.recentChronicle(8).map(c => c.summary)];
-    const npcs = this.db.listNpcs().map((n) => {
-      const spec = this.castMap.get(n.npcId);
-      return {
-        npcId: n.npcId,
-        name: spec?.name ?? n.npcId,
-        role: spec?.role ?? "",
-        zoneId: n.zoneId,
-        mood: n.mood,
-        relationship: n.relationships[playerId] ?? 0,
-        skinPreset: spec?.appearance.skinPreset ?? "warden",
-        badgeColor: spec?.appearance.badgeColor ?? "#E0A43B",
-      };
-    });
+    const npcs = this.journalNpcs(this.db.listNpcs(), playerId);
     this.emit("core:journal_sync", {
       playerId,
       storyTitle: this.pack.manifest.title,
@@ -1222,8 +1541,15 @@ export class StoryEngine {
     });
   }
 
-  statusSnapshot() {
-    const w = this.getWorldState();
+  statusSnapshot(caseId?: string) {
+    const effectiveCaseId = this.isAdditive() ? caseId : undefined;
+    const w = this.getWorldState(effectiveCaseId);
+    const npcs = this.isAdditive()
+      ? (effectiveCaseId ? this.caseNpcStates(effectiveCaseId) : this.ambientNpcStates())
+      : this.db.listNpcs();
+    const players = effectiveCaseId
+      ? this.db.listCaseMembers(effectiveCaseId).length
+      : this.db.listPlayers().length;
     return {
       storyId: this.pack.manifest.id,
       storyTitle: this.pack.manifest.title,
@@ -1234,8 +1560,8 @@ export class StoryEngine {
       completedNodeIds: w.completedNodeIds,
       escalationTiers: w.escalationTiers,
       activeCapabilities: this.capabilities.listActiveIds(),
-      players: this.db.listPlayers().length,
-      npcs: this.db.listNpcs().length,
+      players,
+      npcs: npcs.length,
       stagedNpcs: this.lastNpcCount,
       emergentKeys: this.db.countEmergentKeys(),
       responderActive: this.responderPool.activeCount,

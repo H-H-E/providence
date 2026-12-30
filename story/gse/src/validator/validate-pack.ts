@@ -249,6 +249,35 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
     });
   }
 
+  const leadIds = new Set<string>();
+  for (const lead of pack.leads) {
+    if (leadIds.has(lead.id)) {
+      errors.push({
+        severity: "error",
+        code: "DUPLICATE_LEAD",
+        location: `leads.${lead.id}`,
+        message: `Duplicate lead id '${lead.id}'.`,
+      });
+    }
+    leadIds.add(lead.id);
+    if (!castIds.has(lead.actorId)) {
+      errors.push({
+        severity: "error",
+        code: "UNKNOWN_LEAD_ACTOR",
+        location: `leads.${lead.id}.actorId`,
+        message: `Lead '${lead.id}' references unknown cast actor '${lead.actorId}'.`,
+      });
+    }
+    if (!nodeMap.has(lead.nodeId)) {
+      errors.push({
+        severity: "error",
+        code: "UNKNOWN_LEAD_NODE",
+        location: `leads.${lead.id}.nodeId`,
+        message: `Lead '${lead.id}' references unknown plot node '${lead.nodeId}'.`,
+      });
+    }
+  }
+
   const { allowlist, denylist } = pack.bounds.capabilities;
   for (const node of pack.plot.nodes) {
     for (const action of node.entryActions) {

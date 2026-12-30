@@ -32,6 +32,8 @@ export interface RetrievalQuery {
   tags?: string[];
   queryVector?: number[];
   limit?: number;
+  /** undefined = all chronicle rows (legacy); null = ambient rows only; string = that case. */
+  caseId?: string | null;
 }
 
 /**
@@ -54,14 +56,17 @@ export class HybridRetriever {
     // 1) FTS5 lexical ranking
     if (ftsQuery) {
       try {
-        const rows = this.db.db.prepare(`
+        const base = `
           SELECT c.*, bm25(chronicle_fts) as rank
           FROM chronicle_fts f
           JOIN chronicle c ON c.id = f.rowid
-          WHERE chronicle_fts MATCH ?
-          ORDER BY rank
-          LIMIT ?
-        `).all(ftsQuery, limit * 3) as Array<Record<string, unknown>>;
+          WHERE chronicle_fts MATCH ?`;
+        const tail = " ORDER BY rank LIMIT ?";
+        const rows = query.caseId === undefined
+          ? this.db.db.prepare(`${base}${tail}`).all(ftsQuery, limit * 3) as Array<Record<string, unknown>>
+          : query.caseId === null
+            ? this.db.db.prepare(`${base} AND c.case_id IS NULL${tail}`).all(ftsQuery, limit * 3) as Array<Record<string, unknown>>
+            : this.db.db.prepare(`${base} AND c.case_id = ?${tail}`).all(ftsQuery, query.caseId, limit * 3) as Array<Record<string, unknown>>;
         rows.forEach((r, idx) => {
           const item = this.rowToChronicle(r);
           byId.set(item.id, item);
@@ -75,12 +80,16 @@ export class HybridRetriever {
     // 2) Optional vector cosine ranking
     if (query.queryVector && query.queryVector.length > 0) {
       const qVec = new Float32Array(query.queryVector);
-      const rows = this.db.db.prepare(`
+      const base = `
         SELECT c.*, e.vector_blob
         FROM embeddings e
         JOIN chronicle c ON c.id = e.chronicle_id
-        WHERE e.dims = ?
-      `).all(qVec.length) as Array<Record<string, unknown>>;
+        WHERE e.dims = ?`;
+      const rows = query.caseId === undefined
+        ? this.db.db.prepare(base).all(qVec.length) as Array<Record<string, unknown>>
+        : query.caseId === null
+          ? this.db.db.prepare(`${base} AND c.case_id IS NULL`).all(qVec.length) as Array<Record<string, unknown>>
+          : this.db.db.prepare(`${base} AND c.case_id = ?`).all(qVec.length, query.caseId) as Array<Record<string, unknown>>;
       const scored = rows
         .map((r) => {
           const blob = r.vector_blob as Uint8Array;
@@ -97,7 +106,7 @@ export class HybridRetriever {
     }
 
     // 3) Recency & tag boost
-    const recent = this.db.recentChronicle(limit * 3);
+    const recent = this.db.recentChronicle(limit * 3, query.caseId);
     const desiredTags = new Set((query.tags ?? []).map((t) => t.toLowerCase()));
     recent.slice().reverse().forEach((item, idx) => {
       byId.set(item.id, item);
@@ -155,6 +164,7 @@ export class HybridRetriever {
       tags: JSON.parse(String(r.tags_json)),
       nodeId: r.node_id ? String(r.node_id) : null,
       playerIds: JSON.parse(String(r.player_ids_json)),
+      caseId: r.case_id ? String(r.case_id) : null,
     };
   }
 

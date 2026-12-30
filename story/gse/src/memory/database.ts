@@ -63,6 +63,16 @@ export interface ChronicleRow {
   tags: string[];
   nodeId: string | null;
   playerIds: string[];
+  caseId: string | null;
+}
+
+export interface CaseRow {
+  caseId: string;
+  adapterWorldId: string;
+  leadId: string | null;
+  title: string | null;
+  createdAt: number;
+  closedAt: number | null;
 }
 
 export interface NpcMemoryRow {
@@ -99,6 +109,22 @@ export class GseDatabase {
   private migrate(): void {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS councils_v1 (world_id TEXT PRIMARY KEY, state TEXT NOT NULL);
+
+      CREATE TABLE IF NOT EXISTS cases_v1 (
+        case_id TEXT PRIMARY KEY,
+        adapter_world_id TEXT NOT NULL,
+        lead_id TEXT,
+        title TEXT,
+        created_at INTEGER NOT NULL,
+        closed_at INTEGER
+      );
+
+      CREATE TABLE IF NOT EXISTS case_members_v1 (
+        case_id TEXT NOT NULL,
+        player_id TEXT NOT NULL,
+        joined_at INTEGER NOT NULL,
+        PRIMARY KEY (case_id, player_id)
+      );
 
       CREATE TABLE IF NOT EXISTS worlds (
         world_id TEXT PRIMARY KEY,
@@ -145,7 +171,8 @@ export class GseDatabase {
         summary TEXT NOT NULL,
         tags_json TEXT NOT NULL DEFAULT '[]',
         node_id TEXT,
-        player_ids_json TEXT NOT NULL DEFAULT '[]'
+        player_ids_json TEXT NOT NULL DEFAULT '[]',
+        case_id TEXT
       );
 
       CREATE VIRTUAL TABLE IF NOT EXISTS chronicle_fts USING fts5(
@@ -210,6 +237,18 @@ export class GseDatabase {
       );
     `);
     this.ensurePlayerColumns();
+    this.ensureChronicleColumns();
+  }
+
+  /** Idempotent column migrations for databases created before case-scoped chronicle existed. */
+  private ensureChronicleColumns(): void {
+    const cols = new Set(
+      (this.db.prepare("PRAGMA table_info(chronicle)").all() as Array<Record<string, unknown>>)
+        .map((r) => String(r.name)),
+    );
+    if (!cols.has("case_id")) {
+      this.db.exec("ALTER TABLE chronicle ADD COLUMN case_id TEXT");
+    }
   }
 
   /** Idempotent column migrations for databases created before advancements/craft history existed. */
@@ -271,6 +310,91 @@ export class GseDatabase {
       JSON.stringify(w.nodeEnteredAt),
       JSON.stringify(w.escalationTiers),
     );
+  }
+
+  // --- Cases (additive mode) ---
+  private rowToCase(row: Record<string, unknown>): CaseRow {
+    return {
+      caseId: String(row.case_id),
+      adapterWorldId: String(row.adapter_world_id),
+      leadId: row.lead_id ? String(row.lead_id) : null,
+      title: row.title ? String(row.title) : null,
+      createdAt: Number(row.created_at),
+      closedAt: row.closed_at !== null && row.closed_at !== undefined ? Number(row.closed_at) : null,
+    };
+  }
+
+  createCase(c: CaseRow): void {
+    this.db.prepare(`
+      INSERT INTO cases_v1 (case_id, adapter_world_id, lead_id, title, created_at, closed_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(c.caseId, c.adapterWorldId, c.leadId, c.title, c.createdAt, c.closedAt);
+  }
+
+  getCase(caseId: string): CaseRow | null {
+    const row = this.db.prepare("SELECT * FROM cases_v1 WHERE case_id = ?").get(caseId) as Record<string, unknown> | undefined;
+    return row ? this.rowToCase(row) : null;
+  }
+
+  listCasesForWorld(adapterWorldId: string): CaseRow[] {
+    const rows = this.db.prepare("SELECT * FROM cases_v1 WHERE adapter_world_id = ? ORDER BY created_at").all(adapterWorldId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.rowToCase(r));
+  }
+
+  listOpenCasesForWorld(adapterWorldId: string): CaseRow[] {
+    const rows = this.db.prepare("SELECT * FROM cases_v1 WHERE adapter_world_id = ? AND closed_at IS NULL ORDER BY created_at").all(adapterWorldId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.rowToCase(r));
+  }
+
+  findOpenCaseForPlayer(adapterWorldId: string, playerId: string): CaseRow | null {
+    const row = this.db.prepare(`
+      SELECT c.* FROM cases_v1 c
+      JOIN case_members_v1 m ON m.case_id = c.case_id
+      WHERE c.adapter_world_id = ? AND m.player_id = ? AND c.closed_at IS NULL
+      ORDER BY c.created_at DESC LIMIT 1
+    `).get(adapterWorldId, playerId) as Record<string, unknown> | undefined;
+    return row ? this.rowToCase(row) : null;
+  }
+
+  /** Most recent case a player belongs to, preferring an open case; used to keep final journal state readable. */
+  findLatestCaseForPlayer(adapterWorldId: string, playerId: string): CaseRow | null {
+    const row = this.db.prepare(`
+      SELECT c.* FROM cases_v1 c
+      JOIN case_members_v1 m ON m.case_id = c.case_id
+      WHERE c.adapter_world_id = ? AND m.player_id = ?
+      ORDER BY (c.closed_at IS NULL) DESC, c.created_at DESC LIMIT 1
+    `).get(adapterWorldId, playerId) as Record<string, unknown> | undefined;
+    return row ? this.rowToCase(row) : null;
+  }
+
+  findOpenCaseByLead(adapterWorldId: string, leadId: string): CaseRow | null {
+    const row = this.db.prepare(`
+      SELECT * FROM cases_v1
+      WHERE adapter_world_id = ? AND lead_id = ? AND closed_at IS NULL
+      ORDER BY created_at ASC LIMIT 1
+    `).get(adapterWorldId, leadId) as Record<string, unknown> | undefined;
+    return row ? this.rowToCase(row) : null;
+  }
+
+  closeCase(caseId: string, at = Date.now()): void {
+    this.db.prepare("UPDATE cases_v1 SET closed_at = ? WHERE case_id = ? AND closed_at IS NULL").run(at, caseId);
+  }
+
+  addCaseMember(caseId: string, playerId: string, joinedAt = Date.now()): void {
+    this.db.prepare(`
+      INSERT INTO case_members_v1 (case_id, player_id, joined_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(case_id, player_id) DO NOTHING
+    `).run(caseId, playerId, joinedAt);
+  }
+
+  removeCaseMember(caseId: string, playerId: string): void {
+    this.db.prepare("DELETE FROM case_members_v1 WHERE case_id = ? AND player_id = ?").run(caseId, playerId);
+  }
+
+  listCaseMembers(caseId: string): string[] {
+    const rows = this.db.prepare("SELECT player_id FROM case_members_v1 WHERE case_id = ? ORDER BY joined_at, player_id").all(caseId) as Array<Record<string, unknown>>;
+    return rows.map((r) => String(r.player_id));
   }
 
   // --- Fact Ledger ---
@@ -470,19 +594,17 @@ export class GseDatabase {
     tags: string[] = [],
     nodeId: string | null = null,
     playerIds: string[] = [],
+    caseId: string | null = null,
   ): number {
     const result = this.db.prepare(`
-      INSERT INTO chronicle (timestamp, act, kind, summary, tags_json, node_id, player_ids_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(Date.now(), act, kind, summary, JSON.stringify(tags), nodeId, JSON.stringify(playerIds));
+      INSERT INTO chronicle (timestamp, act, kind, summary, tags_json, node_id, player_ids_json, case_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(Date.now(), act, kind, summary, JSON.stringify(tags), nodeId, JSON.stringify(playerIds), caseId);
     return Number(result.lastInsertRowid);
   }
 
-  recentChronicle(limit = 12): ChronicleRow[] {
-    const rows = this.db.prepare(`
-      SELECT * FROM chronicle ORDER BY id DESC LIMIT ?
-    `).all(limit) as Array<Record<string, unknown>>;
-    return rows.reverse().map((r) => ({
+  private rowToChronicle(r: Record<string, unknown>): ChronicleRow {
+    return {
       id: Number(r.id),
       timestamp: Number(r.timestamp),
       act: Number(r.act),
@@ -491,7 +613,24 @@ export class GseDatabase {
       tags: JSON.parse(String(r.tags_json)),
       nodeId: r.node_id ? String(r.node_id) : null,
       playerIds: JSON.parse(String(r.player_ids_json)),
-    }));
+      caseId: r.case_id ? String(r.case_id) : null,
+    };
+  }
+
+  /**
+   * Recent chronicle rows. With no case argument all rows are returned (legacy council mode);
+   * a string filters to that case; null filters to ambient (uncased) rows only.
+   */
+  recentChronicle(limit = 12, caseId?: string | null): ChronicleRow[] {
+    let rows: Array<Record<string, unknown>>;
+    if (caseId === undefined) {
+      rows = this.db.prepare("SELECT * FROM chronicle ORDER BY id DESC LIMIT ?").all(limit) as Array<Record<string, unknown>>;
+    } else if (caseId === null) {
+      rows = this.db.prepare("SELECT * FROM chronicle WHERE case_id IS NULL ORDER BY id DESC LIMIT ?").all(limit) as Array<Record<string, unknown>>;
+    } else {
+      rows = this.db.prepare("SELECT * FROM chronicle WHERE case_id = ? ORDER BY id DESC LIMIT ?").all(caseId, limit) as Array<Record<string, unknown>>;
+    }
+    return rows.reverse().map((r) => this.rowToChronicle(r));
   }
 
   saveEmbedding(chronicleId: number, model: string, vector: number[]): void {

@@ -24,6 +24,8 @@ export class BoundsGuard {
   validate(input: {
     beatBucket: string;
     playerId?: string;
+    /** Additive case scope for emergent-key lookups and case-scoped budgets. */
+    caseId?: string;
     maxPartyLevel?: number;
     /** "empty" = player confirmed to have no Pokémon; party-dependent commands are rejected. */
     partyStatus?: "empty" | "nonempty" | "unknown";
@@ -83,8 +85,13 @@ export class BoundsGuard {
         rejected.push({ kind: "delta", item: delta, reason: `Emergent string exceeds maxStringLength` });
         continue;
       }
+      const worldScope = input.caseId ? `case:${input.caseId}:world` : "world";
       const existing = this.db.getFact(
-        delta.scope === "player" && input.playerId ? `player:${input.playerId}` : "world",
+        delta.scope === "player" && input.playerId
+          ? input.caseId
+            ? `case:${input.caseId}:player:${input.playerId}`
+            : `player:${input.playerId}`
+          : worldScope,
         delta.key,
       );
       if (!existing) {
