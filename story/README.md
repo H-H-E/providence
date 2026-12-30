@@ -4,7 +4,7 @@ Original Providence 1.1 is the default. Its build, saves, /pv commands and campa
 
 ## Additive mode
 
-Story plays as an optional layer on a server. Classic Providence (`/pv`, root mod) is untouched, and a player who ignores Story gets no assignment, no objective and no message.
+Story plays as an optional layer on a server as a module, not as an optional experience. Story is the foreground — it adds content and interleaves with the world, so ignoring it gives a worse experience — while the mod and technical infrastructure stay in the background. Classic Providence (`/pv`, root mod) is untouched as a system. Technically, a player who declines a lead or mutes Story (`/pvs leave`) gets no case objective and no message; a case opens only when they accept a lead in dialogue. [Refined direction](../docs/OPINIONS-AND-DIRECTIONS.md#gameplay-and-multiplayer)
 
 - **Default pack** · `packs/wayhouse.yaml` (*The Wayhouse*) — a small case with a few NPCs and beats, each with a solo route and a cheaper co-op route. `serve` and `demo` use it with no campaign and no flags.
 - **Opting in** · talk to an NPC and accept a lead in the dialogue choices. Declining is silent and the lead stays on offer. Accepting opens a case scoped to your group.
