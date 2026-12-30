@@ -39,6 +39,7 @@ node story/builder/dist/cli.js mcp --cwd story/packs/lanternwick
 
 Tools accept an optional `project` path (default: server cwd). Resources read the project at
 server cwd: `providence-builder://schema/story-pack`, `providence-builder://schema/sections`,
+`providence-builder://schema/capabilities`,
 `providence-builder://project/info|pack|validation|audit|balance|change-sets` and
 `providence-builder://project/file/{path}`.
 
@@ -87,6 +88,35 @@ node story/builder/dist/cli.js changeset apply cs_xxxxxxxxxxxx
 `story edit` paths use dot properties, `[0]` indices, `[id=keeper]` matches and quoted keys
 (`recipes.prices["minecraft:bread"]`). Ops are `set`, `remove` and `insert`. The edit is
 checked against the GSE schema and validator before a change set is proposed.
+
+Cast capability allowlists use the same path grammar (`cast[].capabilities` is an optional
+array of capability ids). Set, append or remove an allowlist:
+
+```sh
+node story/builder/dist/cli.js story edit --project /tmp/pvb-cap-demo \
+  --ops '[{"op":"set","path":"cast[id=keeper].capabilities","value":["shop:open_shop","cobblemon:heal_party","cobblemon:spawn_pokemon"]}]'
+node story/builder/dist/cli.js story edit --project /tmp/pvb-cap-demo \
+  --ops '[{"op":"insert","path":"cast[id=keeper].capabilities","value":"irons:teach_spell"}]'
+node story/builder/dist/cli.js story edit --project /tmp/pvb-cap-demo \
+  --ops '[{"op":"remove","path":"cast[id=keeper].capabilities"}]'
+node story/builder/dist/cli.js changeset apply <changeSetId>
+```
+
+Inspect the central capability policy catalog and effective per-cast capabilities (read-only):
+
+```sh
+node story/builder/dist/cli.js capabilities show --project /tmp/pvb-cap-demo
+node story/builder/dist/cli.js capabilities show --project /tmp/pvb-cap-demo --npc keeper
+```
+
+Setup requirements: `shop:open_shop` needs `cast.shopId`;
+`cobblemon:start_trainer_battle` needs `cast.trainerProfile`. `capabilities.show` reports
+missing setup as `project.setupIssues` (and per cast in `cast[].setupIssues`). The GSE
+validator reports `UNKNOWN_CAPABILITY`, `CAPABILITY_NOT_ASSIGNED_TO_CAST`,
+`CAPABILITY_SETUP_MISSING`, `CAPABILITY_ALLOWLIST_OMITTED` (warning) and
+`CAPABILITY_EMITTER_DISALLOWED` through `validate` / `project.validation`. An omitted
+allowlist keeps legacy allow behavior with the warning; the starter and
+`story/packs/lanternwick/` declare explicit lists.
 
 ## Common author tasks
 

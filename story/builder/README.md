@@ -41,6 +41,8 @@ resources read the project at server cwd. Exposed resources:
 
 - `providence-builder://schema/story-pack` — JSON Schema of the GSE StoryPack
 - `providence-builder://schema/sections` — pack sections and modular file names
+- `providence-builder://schema/capabilities` — central GSE capability policy catalog
+  (classes, emitters, approval rules, requirements, setup, params and budgets)
 - `providence-builder://project/info` · `pack` · `validation` · `audit` · `balance` · `change-sets`
 - `providence-builder://project/file/{path}` — read-only project file access
 
@@ -51,6 +53,7 @@ Tool list (each is also a CLI command, e.g. `story edit`, `map layout`, `packwiz
 | project | `project.init`, `project.import`, `project.info`, `validate` |
 | changeset | `changeset.apply`, `changeset.list`, `changeset.show` |
 | story | `story.show`, `story.edit` |
+| capabilities | `capabilities.show` |
 | recipes | `recipes.show`, `recipes.edit`, `recipes.compile`, `recipes.build` |
 | packwiz | `packwiz.list`, `packwiz.validate`, `packwiz.add`, `packwiz.remove`, `packwiz.diff-instance` |
 | map | `map.compile`, `map.layout`, `map.svg` |
@@ -96,10 +99,45 @@ node story/builder/dist/cli.js changeset apply cs_xxxxxxxxxxxx
 ```
 
 `story.edit` path grammar: dot properties, bracket index `[0]`, bracket match `[id=keeper]`,
-quoted keys `["minecraft:bread"]`. Covers manifest, bounds, cast, zones, leads, plot nodes,
-objectives, outcomes, shops, recipes, map and extensions. Ops: `set`, `remove`, `insert`.
+quoted keys `["minecraft:bread"]`. Covers manifest, bounds, cast (including
+`cast[id=keeper].capabilities`), zones, leads, plot nodes, objectives, outcomes, shops, recipes,
+map and extensions. Ops: `set`, `remove`, `insert`.
 
 ## Capabilities
+
+### Capability policy and cast allowlists
+
+The GSE owns one central capability policy table (`@providence/story/engine/capability-policy`):
+execution authority, approval class (`conversation` / `read` / `state`), emitters, requirements,
+setup, parameter rules and budget hooks. Unknown capability ids are denied for every emitter.
+`capabilities.show` (read-only) returns that catalog plus the effective per-cast capabilities for
+a project, and `providence-builder://schema/capabilities` exposes the catalog as an MCP resource:
+
+```sh
+node story/builder/dist/cli.js capabilities show --project story/packs/lanternwick
+node story/builder/dist/cli.js capabilities show --project story/packs/lanternwick --npc keeper
+```
+
+Each cast member may declare an explicit allowlist:
+
+```yaml
+cast:
+  - id: keeper
+    shopId: harbor_store
+    capabilities:
+      - shop:open_shop
+      - cobblemon:heal_party
+```
+
+- `cast[].capabilities` is optional; omitting it keeps legacy allow behavior and validation warns
+  (`CAPABILITY_ALLOWLIST_OMITTED`). The starter and `story/packs/lanternwick/` emit explicit lists.
+- `shop:open_shop` requires `cast.shopId`; `cobblemon:start_trainer_battle` requires
+  `cast.trainerProfile`. `capabilities.show` lists missing setup per cast (`setupIssues`).
+- Edit allowlists through `story.edit`, e.g.
+  `cast[id=keeper].capabilities` with a `set` (array), `insert` (append one id) or `remove` op.
+- Validator diagnostics: `UNKNOWN_CAPABILITY`, `CAPABILITY_NOT_ASSIGNED_TO_CAST`,
+  `CAPABILITY_SETUP_MISSING`, `CAPABILITY_ALLOWLIST_OMITTED` (warning),
+  `CAPABILITY_EMITTER_DISALLOWED`. `validate` surfaces them in `validation`.
 
 ### Datapack first; KubeJS only when a datapack cannot do it
 

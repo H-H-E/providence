@@ -61,7 +61,7 @@ registerTool({
 registerTool({
   name: "story.edit",
   description:
-    "Propose story/pack edits as a validated change set. Paths address any section, e.g. `manifest.title`, `cast[id=keeper].agenda`, `zones`, `leads`, `plot.nodes[id=harbor].objectives[0].title`, `shops.shops[id=harbor_store].items`, `recipes.prices[\"minecraft:bread\"]`, `map.npcSpawning.zoneRules`. Ops: set, remove, insert (array append/insert).",
+    "Propose story/pack edits as a validated change set. Paths address any section, e.g. `manifest.title`, `cast[id=keeper].agenda`, `cast[id=keeper].capabilities` (set an explicit allowlist array, or remove it), `zones`, `leads`, `plot.nodes[id=harbor].objectives[0].title`, `shops.shops[id=harbor_store].items`, `recipes.prices[\"minecraft:bread\"]`, `map.npcSpawning.zoneRules`. Ops: set, remove, insert (array append/insert).",
   readOnly: false,
   input: ProjectRefInput.extend({
     ops: z.array(EditOpSchema).min(1),

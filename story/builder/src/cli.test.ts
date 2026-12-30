@@ -76,6 +76,26 @@ describe("CLI", () => {
     expect(JSON.parse(info.stdout).data.packId).toBe("cwd_starter");
   });
 
+  it("accepts a dotted tool name and --npc for capabilities.show", () => {
+    const dir = join(workdir, "cap-project");
+    const init = runCli(["project", "init", "cap_starter", "--dir", dir]);
+    expect(init.status, init.stderr).toBe(0);
+    const apply = runCli(["changeset", "apply", JSON.parse(init.stdout).data.changeSetId]);
+    expect(apply.status, apply.stderr).toBe(0);
+    const caps = runCli([
+      "capabilities.show",
+      "--project",
+      dir,
+      "--npc",
+      "keeper",
+    ]);
+    expect(caps.status, caps.stderr).toBe(0);
+    const payload = JSON.parse(caps.stdout);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.project.cast.map((c: { id: string }) => c.id)).toEqual(["keeper"]);
+    expect(payload.data.policies.length).toBeGreaterThan(0);
+  });
+
   it("returns non-zero exit and JSON error for bad input and unknown commands", () => {
     const bad = runCli(["project", "init", "Bad Id!"]);
     expect(bad.status).toBe(1);

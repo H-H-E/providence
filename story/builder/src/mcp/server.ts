@@ -14,6 +14,7 @@ import {
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { StoryPackSchema } from "@providence/story/schema/story-pack";
 import { auditStoryPack } from "@providence/story/audit/audit";
+import { capabilityCatalogSummary } from "../capabilities.js";
 import { loadBuilderConfig } from "../config.js";
 import { listPendingChangeSets } from "../changeset.js";
 import { loadProject } from "../project.js";
@@ -114,6 +115,13 @@ function schemaResources(): Array<{
       uri: `${URI_SCHEME}schema/sections`,
       name: "Pack sections",
       description: "Top-level pack sections, their modular file names and required/optional status.",
+      mimeType: "application/json",
+    },
+    {
+      uri: `${URI_SCHEME}schema/capabilities`,
+      name: "Capability policy catalog",
+      description:
+        "Central GSE capability policy catalog: classes, emitters, approval rules, requirements, setup, params and budgets.",
       mimeType: "application/json",
     },
   ];
@@ -254,6 +262,17 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       };
       return {
         contents: [{ uri, mimeType: "application/json", text: JSON.stringify(sections, null, 2) }],
+      };
+    }
+    if (path === "schema/capabilities") {
+      return {
+        contents: [
+          {
+            uri,
+            mimeType: "application/json",
+            text: JSON.stringify(capabilityCatalogSummary(), null, 2),
+          },
+        ],
       };
     }
     if (path.startsWith("project/")) {

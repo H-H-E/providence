@@ -16,6 +16,7 @@ capabilities:
     - core:*
     - shop:*
     - econ:*
+    - cobblemon:*
   denylist:
     - core:npc_despawn
   budgets:

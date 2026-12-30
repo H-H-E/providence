@@ -133,6 +133,13 @@ function parseCli(argv: string[]): ParsedCli | { help: true } {
   if (tokens.length === 0 || tokens[0] === "--help" || tokens[0] === "-h" || tokens[0] === "help") {
     return { help: true };
   }
+  // Accept a dotted tool name as the first token as well as space-separated segments.
+  if (tokens.length > 0 && tokens[0]!.includes(".")) {
+    const dotted = tokens[0]!;
+    if (listTools().some((tool) => tool.name === dotted)) {
+      tokens.splice(0, 1, ...dotted.split("."));
+    }
+  }
   // Match the longest dotted tool name against the leading tokens.
   const tools = listTools();
   const cleaned = tokens.filter((t) => !t.startsWith("--"));

@@ -114,6 +114,7 @@ describe("MCP resources", () => {
     const uris = listed.resources.map((r) => r.uri);
     expect(uris).toContain("providence-builder://schema/story-pack");
     expect(uris).toContain("providence-builder://schema/sections");
+    expect(uris).toContain("providence-builder://schema/capabilities");
     expect(uris).toContain("providence-builder://project/pack");
     expect(uris).toContain("providence-builder://project/info");
     expect(uris).toContain("providence-builder://project/validation");
@@ -134,6 +135,22 @@ describe("MCP resources", () => {
     const schema = JSON.parse((schemaRes.contents[0] as { text?: string }).text ?? "{}");
     expect(schema.type).toBe("object");
     expect(schema.properties).toHaveProperty("manifest");
+
+    const capabilitiesRes = await client.readResource({
+      uri: "providence-builder://schema/capabilities",
+    });
+    const capabilities = JSON.parse(
+      (capabilitiesRes.contents[0] as { text?: string }).text ?? "{}",
+    );
+    expect(capabilities.policies.map((policy: { id: string }) => policy.id)).toContain(
+      "shop:open_shop",
+    );
+    expect(capabilities.emitters).toEqual(["micro", "macro", "pack", "engine"]);
+
+    const viaMcpCaps = await client.callTool({ name: "capabilities.show", arguments: {} });
+    expect(viaMcpCaps.isError).toBe(false);
+    const viaRegistryCaps = await runTool("capabilities.show", {}, { cwd: projectDir });
+    expect(JSON.parse(textOf(viaMcpCaps))).toEqual(JSON.parse(JSON.stringify(viaRegistryCaps)));
 
     const fileRes = await client.readResource({ uri: "providence-builder://project/file/cast.yaml" });
     expect((fileRes.contents[0] as { text?: string }).text ?? "").toContain("keeper");

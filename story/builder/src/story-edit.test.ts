@@ -152,6 +152,73 @@ describe("story.edit validation and change sets", () => {
     expect(result.error).toContain("schema");
   });
 
+  it("rejects malformed cast capabilities shapes and empty capability ids", async () => {
+    const invalidValues: unknown[] = [
+      "shop:open_shop",
+      [""],
+      ["shop:open_shop", ""],
+      [123],
+      [null],
+    ];
+    for (const value of invalidValues) {
+      const result = await edit([{ op: "set", path: "cast[id=keeper].capabilities", value }]);
+      expect(result.ok, JSON.stringify(value)).toBe(false);
+      if (result.ok) continue;
+      expect(result.error).toContain("schema");
+    }
+  });
+
+  it("sets, edits and removes cast capabilities with YAML round-trip", async () => {
+    const set = await edit([
+      {
+        op: "set",
+        path: "cast[id=keeper].capabilities",
+        value: ["shop:open_shop", "cobblemon:heal_party", "cobblemon:spawn_pokemon"],
+      },
+    ]);
+    expect(set.ok, JSON.stringify(set)).toBe(true);
+    if (!set.ok) return;
+    const setData = set.data as {
+      changeSetId: string;
+      files: Array<{ path: string; diff: string }>;
+      validation: { valid: boolean };
+    };
+    expect(setData.validation.valid).toBe(true);
+    expect(setData.files.map((f) => f.path)).toEqual(["cast.yaml"]);
+    expect(setData.files[0]!.diff).toContain("+    - cobblemon:spawn_pokemon");
+    expect(applyChangeSet(setData.changeSetId).ok).toBe(true);
+    expect(loadStoryPack(projectDir).cast.find((c) => c.id === "keeper")!.capabilities).toEqual([
+      "shop:open_shop",
+      "cobblemon:heal_party",
+      "cobblemon:spawn_pokemon",
+    ]);
+    expect(readFileSync(join(projectDir, "cast.yaml"), "utf8")).toContain("cobblemon:spawn_pokemon");
+
+    const insert = await edit([
+      { op: "insert", path: "cast[id=keeper].capabilities", value: "core:item_grant" },
+      { op: "remove", path: "cast[id=keeper].capabilities[2]" },
+    ]);
+    expect(insert.ok, JSON.stringify(insert)).toBe(true);
+    if (!insert.ok) return;
+    const applied = applyChangeSet((insert.data as { changeSetId: string }).changeSetId);
+    expect(applied.ok).toBe(true);
+    expect(loadStoryPack(projectDir).cast.find((c) => c.id === "keeper")!.capabilities).toEqual([
+      "shop:open_shop",
+      "cobblemon:heal_party",
+      "core:item_grant",
+    ]);
+
+    const remove = await edit([{ op: "remove", path: "cast[id=lamplighter].capabilities" }]);
+    expect(remove.ok, JSON.stringify(remove)).toBe(true);
+    if (!remove.ok) return;
+    expect(applyChangeSet((remove.data as { changeSetId: string }).changeSetId).ok).toBe(true);
+    const pack = loadStoryPack(projectDir);
+    expect(pack.cast.find((c) => c.id === "lamplighter")!.capabilities).toBeUndefined();
+    expect(readFileSync(join(projectDir, "cast.yaml"), "utf8")).not.toContain(
+      "    - cobblemon:heal_party\n- id: lamplighter",
+    );
+  });
+
   it("rejects edits that break story validation without proposing", async () => {
     const result = await edit([{ op: "set", path: "plot.nodes[id=harbor].outcomes[id=take_key].nextNodeIds", value: ["missing_node"] }]);
     expect(result.ok).toBe(false);

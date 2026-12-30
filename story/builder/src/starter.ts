@@ -37,7 +37,7 @@ export function buildStarterPack(opts: StarterPackOptions): StoryPack {
         ],
       },
       capabilities: {
-        allowlist: ["core:*", "shop:*", "econ:*"],
+        allowlist: ["core:*", "shop:*", "econ:*", "cobblemon:*"],
         denylist: ["core:npc_despawn"],
       },
       statePolicy: {
@@ -91,6 +91,7 @@ export function buildStarterPack(opts: StarterPackOptions): StoryPack {
         agenda: "Get the harbor lamp lit before the evening ferry is due.",
         shopId: "harbor_store",
         shopMode: "dialogue_and_shop",
+        capabilities: ["shop:open_shop", "cobblemon:heal_party"],
       },
       {
         id: "lamplighter",
@@ -103,6 +104,7 @@ export function buildStarterPack(opts: StarterPackOptions): StoryPack {
         appearance: { skinPreset: "leader", badgeColor: "#2563EB" },
         initialKnowledge: ["The lamp room door has been locked since the storm."],
         agenda: "Keep the lighthouse stair and lamp room in order.",
+        capabilities: ["cobblemon:heal_party"],
       },
     ],
     leads: [
