@@ -109,7 +109,14 @@ export class BoundsGuard {
       ...this.pack.bounds.canon.protectedEntities,
       ...this.pack.cast.filter((c) => c.protected).map((c) => c.id),
     ]);
-    let beatSpawns = this.db.getBudget(input.beatBucket, "spawns");
+    // Additive cases get their own budget buckets so parallel cases do not share limits.
+    const budgetPrefix = input.caseId ? `case:${input.caseId}:` : "";
+    const beatBucket = input.caseId && !input.beatBucket.startsWith(budgetPrefix)
+      ? `${budgetPrefix}${input.beatBucket}`
+      : input.beatBucket;
+    const campaignBucket = input.caseId ? `${budgetPrefix}campaign` : "campaign";
+    let beatSpawns = this.db.getBudget(beatBucket, "spawns");
+    let beatGrants = this.db.getBudget(beatBucket, "grants");
 
     for (const cmd of input.commands) {
       if (!this.capabilities.isActive(cmd.capability)) {
@@ -157,7 +164,20 @@ export class BoundsGuard {
           params.level = Math.max(1, Math.min(levelCap, Math.floor(params.level)));
         }
         beatSpawns++;
-        this.db.incrementBudget(input.beatBucket, "spawns", 1);
+        this.db.incrementBudget(beatBucket, "spawns", 1);
+      }
+
+      // Item/Pokemon grant budgets
+      if (cmd.capability === "core:item_grant" || cmd.capability === "cobblemon:give_item" || cmd.capability === "cobblemon:give_pokemon") {
+        if (beatGrants >= budgets.maxItemGrantsPerBeat) {
+          rejected.push({ kind: "command", item: cmd, reason: `Beat grant budget (${budgets.maxItemGrantsPerBeat}) reached` });
+          continue;
+        }
+        if (typeof params.count === "number") {
+          params.count = Math.max(1, Math.min(64, Math.floor(params.count)));
+        }
+        beatGrants++;
+        this.db.incrementBudget(beatBucket, "grants", 1);
       }
 
       // Per-player heal cooldown bucket (minute granularity)
@@ -170,6 +190,55 @@ export class BoundsGuard {
           continue;
         }
         this.db.incrementBudget(minuteBucket, pid, 1);
+      }
+
+      // Economy currency grant caps (case-scoped in additive mode)
+      if (cmd.capability === "econ:grant_currency") {
+        const rawAmt = typeof params.amount === "number" ? Math.floor(params.amount) : 0;
+        if (rawAmt <= 0) {
+          rejected.push({ kind: "command", item: cmd, reason: "econ:grant_currency requires positive integer amount" });
+          continue;
+        }
+        const beatCurrency = this.db.getBudget(beatBucket, "currency_granted");
+        const campaignCurrency = this.db.getBudget(campaignBucket, "currency_granted");
+        if (beatCurrency + rawAmt > budgets.maxCurrencyGrantPerBeat) {
+          rejected.push({
+            kind: "command",
+            item: cmd,
+            reason: `Beat currency grant cap (${budgets.maxCurrencyGrantPerBeat}) exceeded`,
+          });
+          continue;
+        }
+        if (campaignCurrency + rawAmt > budgets.maxCurrencyGrantPerCampaign) {
+          rejected.push({
+            kind: "command",
+            item: cmd,
+            reason: `Campaign currency grant cap (${budgets.maxCurrencyGrantPerCampaign}) exceeded`,
+          });
+          continue;
+        }
+        params.amount = rawAmt;
+        this.db.incrementBudget(beatBucket, "currency_granted", rawAmt);
+        this.db.incrementBudget(campaignBucket, "currency_granted", rawAmt);
+      }
+
+      // Economy charge validation (never negative amount)
+      if (cmd.capability === "econ:charge_currency") {
+        const rawAmt = typeof params.amount === "number" ? Math.floor(params.amount) : 0;
+        if (rawAmt <= 0) {
+          rejected.push({ kind: "command", item: cmd, reason: "econ:charge_currency requires positive integer amount" });
+          continue;
+        }
+        params.amount = rawAmt;
+      }
+
+      // Shop discount multiplier clamping
+      if (cmd.capability === "shop:set_discount") {
+        const rawMult = typeof params.multiplier === "number" ? params.multiplier : 1.0;
+        params.multiplier = Math.max(
+          budgets.minShopPriceMultiplier,
+          Math.min(budgets.maxShopPriceMultiplier, rawMult),
+        );
       }
 
       approvedCommands.push({ capability: cmd.capability, params });

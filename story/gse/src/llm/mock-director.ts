@@ -104,6 +104,34 @@ export class MockDirector {
       };
     }
 
+    // 1b) Shopkeeper NPC shop request
+    if (
+      npc.shopId &&
+      /\b(open_shop|shop|buy|sell|mart|wares|items|store|supply|supplies)\b/.test(textLower) &&
+      hasCap("shop:open_shop")
+    ) {
+      return {
+        spokenText: `Of course, ${player.name}! Take a look at what I have stocked today.`,
+        tone: "warm",
+        choices: [],
+        stateDeltas: [],
+        proposedCommands: [
+          {
+            capability: "shop:open_shop",
+            params: {
+              playerId: player.playerId,
+              shopId: npc.shopId,
+              actorId: npc.id,
+              shopkeeperName: npc.name,
+            },
+          },
+        ],
+        memoryNote: `Opened shop '${npc.shopId}' for ${player.name}.`,
+        relationshipDelta: 0,
+        endConversation: true,
+      };
+    }
+
     // 2) Trainer battle challenge
     if (
       npc.trainerProfile &&
@@ -165,6 +193,7 @@ export class MockDirector {
           : `I'm ${npc.name}, ${npc.role}.${partyRemark} ${nodeSummary}`;
 
     const choices = [
+      ...(npc.shopId && hasCap("shop:open_shop") ? [{ id: "open_shop", label: "Browse shop" }] : []),
       { id: "ask_clue", label: "What should I do next?" },
       ...(npc.trainerProfile ? [{ id: "challenge", label: `Challenge ${npc.name}` }] : []),
       ...(hasCap("cobblemon:heal_party") && player.party.length > 0 ? [{ id: "heal", label: "Heal my party" }] : []),

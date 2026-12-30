@@ -51,6 +51,7 @@ const MACRO_ALLOWED_CAPABILITIES = new Set([
 const MICRO_ALLOWED_CAPABILITIES = new Set([
   "cobblemon:start_trainer_battle",
   "cobblemon:heal_party",
+  "shop:open_shop",
 ]);
 
 function formatBondLabel(relationship: number): string {
@@ -69,6 +70,9 @@ function zoneName(pack: StoryPack, zoneId: string | null | undefined): string {
 function formatCapabilityLine(cap: { id: string; description: string; parameters: Record<string, unknown> }): string {
   if (cap.id === "cobblemon:start_trainer_battle") {
     return `- ${cap.id}({}) — emit NOW if the player asks or agrees to battle/fight this NPC (engine auto-fills actorId/roster; set endConversation: true, choices: [])`;
+  }
+  if (cap.id === "shop:open_shop") {
+    return `- ${cap.id}({}) — emit NOW if the player asks to buy, sell, browse, or stock up (engine auto-fills shopId/actorId; set endConversation: true, choices: [])`;
   }
   if (cap.id === "cobblemon:heal_party") {
     return `- ${cap.id}({playerId}) — emit NOW if the player asks to heal or rest their Pokémon`;
@@ -100,7 +104,10 @@ function describeTriggeredActions(draft: NpcResponderOutput): string[] {
   const labels: string[] = [];
   for (const cmd of draft.proposedCommands) {
     if (cmd.capability === "cobblemon:start_trainer_battle") labels.push("starting a trainer battle right now");
+    else if (cmd.capability === "shop:open_shop") labels.push("opening your shop right now");
     else if (cmd.capability === "cobblemon:heal_party") labels.push("healing the player's party right now");
+    else if (cmd.capability === "core:item_grant") labels.push("handing the player an item right now");
+    else if (cmd.capability === "econ:grant_currency") labels.push("giving the player currency right now");
   }
   return labels;
 }
@@ -188,6 +195,7 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
     if (!MICRO_ALLOWED_CAPABILITIES.has(c.id)) return false;
     if (c.id === "cobblemon:start_trainer_battle" && (!npc.trainerProfile || ctx.partyStatus === "empty")) return false;
     if (c.id === "cobblemon:heal_party" && ctx.partyStatus === "empty") return false;
+    if (c.id === "shop:open_shop" && !npc.shopId) return false;
     return true;
   });
 
@@ -212,11 +220,11 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
     "Return ONE valid JSON object (omit markdown fences):",
     '{"spokenText":"Short in-character reply.","tone":"calm","choices":[{"id":"ask_topic","label":"What is going on?"},{"id":"goodbye","label":"Catch you later"}],"stateDeltas":[],"proposedCommands":[],"memoryNote":"Short factual summary.","relationshipDelta":0,"endConversation":false}',
     "Rules:",
-    "- choices: ALWAYS include 2-3 short things a player would naturally say back (snake_case id, 2-6 natural words label—no meta verbs like \"Ask about\"). Use ids like \"challenge\", \"heal\", \"goodbye\" when applicable. ONLY set [] when endConversation is true.",
+    "- choices: ALWAYS include 2-3 short things a player would naturally say back (snake_case id, 2-6 natural words label—no meta verbs like \"Ask about\"). Use ids like \"open_shop\", \"challenge\", \"heal\", \"goodbye\" when applicable. ONLY set [] when endConversation is true.",
     "- proposedCommands: propose an action immediately when appropriate, without extra conversation or asking again for permission already given. Actions are reviewed before execution; do not make up unavailable actions.",
     "- stateDeltas: Always [] unless recording a new lasting fact with key \"emergent.<snake_case>\" (never bare keys like rift_activity, current_location, or met_professor, and never canon.*).",
     "- memoryNote: 1 short factual note of what happened this turn.",
-    "- Keep your facts accurate to what You know and Talking to (never mix up your Pokémon with the player's).",
+    "- Keep your facts accurate to what You know and Talking to (never mix up your Pokémon with the player's). Do not offer to sell items unless you run a shop.",
   ].join("\n");
 
   const lines: string[] = [];
@@ -229,6 +237,9 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
     if (npc.trainerProfile.badgeId) {
       knowLines.push(`You award the ${npc.trainerProfile.badgeId.replace(/_/g, " ")} if beaten.`);
     }
+  }
+  if (npc.shopId) {
+    knowLines.push(`You run the shop "${npc.shopId}" and can open it if the player wants to browse, buy, or sell.`);
   }
   lines.push(`You know:\n${knowLines.length > 0 ? knowLines.map((k) => `- ${k}`).join("\n") : "- Local life and rumors."}`);
 
@@ -283,6 +294,9 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
   }
   if (npc.trainerProfile && ctx.partyStatus !== "empty") {
     lines.push('Action trigger: If the player asks or agrees to battle/fight right now, emit {"capability":"cobblemon:start_trainer_battle","params":{}} and set endConversation:true, choices:[].');
+  }
+  if (npc.shopId) {
+    lines.push('Action trigger: If the player wants to buy, sell, browse, or stock up right now, emit {"capability":"shop:open_shop","params":{}} and set endConversation:true, choices:[].');
   }
 
   if (microCaps.length > 0) {

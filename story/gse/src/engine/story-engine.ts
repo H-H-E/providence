@@ -11,7 +11,7 @@ import { BoundsGuard } from "./bounds-guard.js";
 import { CapabilityRegistry } from "./capability-registry.js";
 import { NpcLockManager, ResponderPool } from "./npc-lock.js";
 import { evaluatePredicate, type PredicateContext } from "./predicates.js";
-import { compileMapConfig } from "../tools/map-tools.js";
+import { compileMapConfig, compileShopsConfig } from "../tools/map-tools.js";
 
 export type CommandSink = (cmd: CommandMessage) => void;
 
@@ -34,8 +34,8 @@ function intent(text: string): string {
 
 /**
  * Deterministically hydrates NPC-initiated commands with authoritative pack data
- * (trainer roster/scaling, actorId, playerId) before BoundsGuard runs,
- * so lightweight models cannot break battles with hallucinated params.
+ * (trainer roster/scaling, shop IDs, actorId, playerId) before BoundsGuard runs,
+ * so lightweight models cannot break battles or shops with hallucinated params.
  */
 export function hydrateNpcCommands(
   npcSpec: CastMember,
@@ -44,7 +44,7 @@ export function hydrateNpcCommands(
 ): ProposedCommand[] {
   const out: ProposedCommand[] = [];
   for (const cmd of commands) {
-    const params: Record<string, unknown> = { playerId: player.playerId };
+    const params: Record<string, unknown> = { ...cmd.params };
     if (cmd.capability === "cobblemon:start_trainer_battle") {
       if (!npcSpec.trainerProfile) continue;
       out.push({
@@ -62,7 +62,28 @@ export function hydrateNpcCommands(
       });
       continue;
     }
-    if (cmd.capability === "cobblemon:heal_party") out.push({ capability: cmd.capability, params });
+    if (cmd.capability === "shop:open_shop") {
+      if (!npcSpec.shopId) continue;
+      out.push({
+        capability: cmd.capability,
+        params: {
+          playerId: player.playerId,
+          shopId: npcSpec.shopId,
+          actorId: npcSpec.id,
+          shopkeeperName: npcSpec.name,
+        },
+      });
+      continue;
+    }
+    if (
+      !params.playerId &&
+      ["player", "heal", "give", "item", "currency", "balance", "battle", "waypoint_set"].some((hint) =>
+        cmd.capability.includes(hint),
+      )
+    ) {
+      params.playerId = player.playerId;
+    }
+    out.push({ capability: cmd.capability, params });
   }
   return out;
 }
@@ -415,10 +436,11 @@ export class StoryEngine {
         }
       }
       if (this.council) this.evaluateTransitions();
-      this.stageMapDeterministically();
+      this.stageMapAndShopsDeterministically();
       this.stageAllCastDeterministically();
       for (const p of msg.onlinePlayers) {
         this.syncJournal(p.playerId);
+        this.syncShops(p.playerId);
       }
       const w = this.getWorldState();
       return {
@@ -437,7 +459,7 @@ export class StoryEngine {
   }
 
   /** Pushes compiled map settings, optional Cobblemon spawn rules on handshake. */
-  stageMapDeterministically(): void {
+  stageMapAndShopsDeterministically(): void {
     const mapCfg = compileMapConfig(this.pack);
     if (this.capabilities.isActive("core:map_apply_settings")) {
       this.emit("core:map_apply_settings", mapCfg as unknown as Record<string, unknown>);
@@ -445,6 +467,31 @@ export class StoryEngine {
     if (this.pack.map?.cobblemonSpawning && this.capabilities.isActive("cobblemon:apply_spawn_rules")) {
       this.emit("cobblemon:apply_spawn_rules", this.pack.map.cobblemonSpawning as unknown as Record<string, unknown>);
     }
+  }
+
+  /**
+   * Evaluates item unlock predicates in the player's current case (or ambient facts when uncased)
+   * and pushes shop:sync_catalog. Only emits when the capability is active.
+   */
+  syncShops(playerId?: string, caseId?: string): void {
+    if (!this.pack.shops || !this.capabilities.isActive("shop:sync_catalog")) return;
+    const effectiveCaseId = this.isAdditive()
+      ? (caseId ?? (playerId ? this.currentCaseId(playerId) : undefined))
+      : undefined;
+    const ctx = this.predicateCtx(playerId, effectiveCaseId);
+    const compiled = compileShopsConfig(this.pack, (item) =>
+      evaluatePredicate(item.unlockCondition, ctx),
+    );
+    this.emit("shop:sync_catalog", {
+      ...(playerId ? { playerId } : {}),
+      currency: compiled.currency,
+      shops: compiled.shops,
+    });
+  }
+
+  /** Kept for backwards compatibility with older callers. */
+  stageMapDeterministically(): void {
+    this.stageMapAndShopsDeterministically();
   }
 
   /** Deterministically spawns/binds every cast member to their assigned zone without LLM calls. */
@@ -468,6 +515,7 @@ export class StoryEngine {
         badgeColor: c.appearance.badgeColor,
         overhearRadius: c.overhearRadius,
         protected: c.protected,
+        ...(c.shopId ? { shopId: c.shopId, shopMode: c.shopMode } : {}),
         ...(npcRule?.patrolWaypoints ? { patrolWaypoints: npcRule.patrolWaypoints } : {}),
       });
       spawned++;
@@ -592,6 +640,7 @@ export class StoryEngine {
       this.locks.release(this.npcKey(caseId, actorId), player.playerId);
     }
     this.syncJournal(player.playerId, caseId);
+    this.syncShops(player.playerId, caseId);
     this.syncObjectiveWaypoint(player.playerId, undefined, caseId);
     if (actorId) {
       this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason: "lead_accepted" });
@@ -619,6 +668,7 @@ export class StoryEngine {
       case "player.join": {
         if (player) {
           this.syncJournal(player.playerId);
+          this.syncShops(player.playerId, caseId);
           if (this.capabilities.isActive("cobblemon:inspect_party")) {
             this.emit("cobblemon:inspect_party", { playerId: player.playerId });
           }
@@ -831,6 +881,54 @@ export class StoryEngine {
         return;
       }
 
+      case "econ:balance_changed": {
+        if (player) {
+          const bal = Number(event.payload.balance ?? 0);
+          const provider = String(event.payload.provider ?? "builtin");
+          this.db.setFact(
+            this.playerScope(caseId, player.playerId),
+            "emergent.balance",
+            "emergent",
+            bal,
+            `provider=${provider}`,
+          );
+          this.evaluateTransitions(player.playerId, caseId);
+        }
+        return;
+      }
+
+      case "shop:transaction": {
+        if (player) {
+          const action = String(event.payload.action ?? "buy");
+          const itemId = String(event.payload.itemId ?? "unknown");
+          const qty = Number(event.payload.quantity ?? 1);
+          const total = Number(event.payload.totalPrice ?? 0);
+          const shopId = String(event.payload.shopId ?? "server_shop");
+          const actorId = event.actorId ?? (typeof event.payload.actorId === "string" ? event.payload.actorId : undefined);
+          this.db.addChronicle(
+            w.act,
+            "shop_transaction",
+            `${player.name} ${action === "sell" ? "sold" : "bought"} ${qty}x ${itemId} at ${shopId} for ${total}.`,
+            ["shop", shopId, action],
+            w.activeNodeIds[0] ?? null,
+            [player.playerId],
+            caseId ?? null,
+          );
+          if (actorId && this.castMap.has(actorId)) {
+            this.db.addNpcMemory(
+              this.npcKey(caseId, actorId),
+              "conversation",
+              `${player.name} ${action === "sell" ? "sold" : "bought"} ${qty}x ${itemId} (${total}) at my shop.`,
+              player.playerId,
+              ["shop", action],
+            );
+          }
+          this.evaluateTransitions(player.playerId, caseId);
+          this.syncJournal(player.playerId, caseId);
+        }
+        return;
+      }
+
       case "core:advancement": {
         if (player) {
           const id = typeof event.payload.advancementId === "string" ? event.payload.advancementId.trim() : "";
@@ -1006,13 +1104,19 @@ export class StoryEngine {
       };
       const { output: draft, source } = await this.llm.runMicro(microContext);
 
-      const beatBucket = `beat:${caseId ? caseId + ":" : ""}${activeNodes[0]?.id ?? "free"}`;
+      const beatBucket = `beat:${activeNodes[0]?.id ?? "free"}`;
       const maxPartyLevel = player.party.reduce((m, p) => Math.max(m, p.level), 0);
       const review = await this.llm.reviewNpcActions(microContext, draft.proposedCommands);
       const hydrationRejected: typeof review.rejected = [];
       const hydratedCommands = review.approved.flatMap((command) => {
-        const allowed = command.capability === "cobblemon:heal_party" ? topic === "heal"
-          : command.capability === "cobblemon:start_trainer_battle" && ["challenge", "battle"].includes(topic);
+        const allowed =
+          command.capability === "cobblemon:heal_party"
+            ? topic === "heal"
+            : command.capability === "cobblemon:start_trainer_battle"
+              ? ["challenge", "battle"].includes(topic)
+              : command.capability === "shop:open_shop"
+                ? Boolean(npcSpec.shopId)
+                : ["core:item_grant", "econ:get_balance", "econ:grant_currency", "econ:charge_currency", "shop:set_discount", "shop:sync_catalog"].includes(command.capability);
         const hydrated = allowed ? hydrateNpcCommands(npcSpec, player, [command]) : [];
         if (hydrated.length === 0) {
           hydrationRejected.push({ kind: "command", item: command, reason: "This NPC cannot perform that action." });
@@ -1055,6 +1159,7 @@ export class StoryEngine {
       });
 
       // Dispatch dialogue UI first, then approved side-effect commands
+      const shopMeta = npcSpec.shopId ? { shopId: npcSpec.shopId } : {};
       if (output.endConversation) {
         this.emit("core:dialogue_update", {
           playerId: player.playerId,
@@ -1067,6 +1172,7 @@ export class StoryEngine {
           tone: output.tone,
           choices: [],
           allowFreeText: false,
+          ...shopMeta,
         });
         this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason: "ended" });
         this.locks.release(lockKey, player.playerId);
@@ -1087,12 +1193,13 @@ export class StoryEngine {
           tone: output.tone,
           choices,
           allowFreeText: true,
+          ...shopMeta,
         });
       }
 
       for (const cmd of guarded.approvedCommands) {
         const params = { ...cmd.params };
-        if (!params.playerId && (cmd.capability.includes("player") || cmd.capability.includes("heal") || cmd.capability.includes("give") || cmd.capability.includes("battle"))) {
+        if (!params.playerId && (cmd.capability.includes("player") || cmd.capability.includes("heal") || cmd.capability.includes("give") || cmd.capability.includes("battle") || cmd.capability.includes("item") || cmd.capability.includes("currency") || cmd.capability.includes("balance"))) {
           params.playerId = player.playerId;
         }
         this.emit(cmd.capability, params);
@@ -1119,6 +1226,7 @@ export class StoryEngine {
 
       this.evaluateTransitions(player.playerId, caseId);
       this.syncJournal(player.playerId, caseId);
+      this.syncShops(player.playerId, caseId);
     });
   }
 
@@ -1244,6 +1352,7 @@ export class StoryEngine {
 
     for (const pid of recipients) {
       this.syncJournal(pid, effectiveCaseId);
+      this.syncShops(pid, effectiveCaseId);
     }
 
     if (reachedEnding) {
@@ -1374,7 +1483,7 @@ export class StoryEngine {
         escalationDirective,
       });
 
-      const beatBucket = `beat:${effectiveCaseId ? effectiveCaseId + ":" : ""}${activeNodes[0]?.id ?? "macro"}`;
+      const beatBucket = `beat:${activeNodes[0]?.id ?? "macro"}`;
       const guarded = this.guard.validate({
         beatBucket,
         caseId: effectiveCaseId,

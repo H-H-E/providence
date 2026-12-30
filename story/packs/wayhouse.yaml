@@ -15,7 +15,7 @@ bounds:
       - Speak plainly, like a villager at the end of a long day.
       - Mention weather, work and neighbors more than grand plans.
   capabilities:
-    allowlist: ['core:*']
+    allowlist: ['core:*', 'shop:*', 'econ:*']
     denylist: ['core:npc_despawn']
   statePolicy:
     declared:
@@ -49,6 +49,8 @@ cast:
       - Two pairs of hands can bail the cellar long before one tired innkeeper could.
     agenda: Keep the Wayhouse dry before the guests wake.
     appearance: {skinPreset: warden, badgeColor: '#D97706'}
+    shopId: wayhouse_store
+    shopMode: dialogue_and_shop
   - id: miller
     name: Corwin
     role: Miller
@@ -60,6 +62,46 @@ cast:
       - The millpond's water level decides whether the cellar drains.
     agenda: Get the silent mill wheel turning before morning.
     appearance: {skinPreset: leader, badgeColor: '#2563EB'}
+shops:
+  currency:
+    name: Coins
+    symbol: '₵'
+    startingBalance: 50
+  shops:
+    - id: wayhouse_store
+      title: The Wayhouse Store
+      subtitle: Bread, torches and a few things Mara keeps behind the counter.
+      kind: npc
+      npcActorId: innkeeper
+      allowSell: true
+      defaultSellRatio: 0.5
+      categories: [general]
+      items:
+        - id: bread
+          itemId: minecraft:bread
+          displayName: Bread
+          category: general
+          count: 1
+          buyPrice: 3
+          sellPrice: 1
+        - id: torch
+          itemId: minecraft:torch
+          displayName: Torch
+          category: general
+          count: 1
+          buyPrice: 1
+        - id: storm_lantern
+          itemId: minecraft:lantern
+          displayName: Storm Lantern
+          description: Kept in the back until the cellar is sorted out.
+          category: general
+          count: 1
+          buyPrice: 12
+          sellPrice: 4
+          unlockCondition:
+            any:
+              - fact: {scope: world, key: cellar_state, op: eq, value: patched}
+              - fact: {scope: world, key: cellar_state, op: eq, value: drained}
 leads:
   - id: cellar
     actorId: innkeeper

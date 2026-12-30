@@ -57,6 +57,11 @@ export const BoundsSchema = z.object({
       maxPokemonLevel: z.number().int().min(1).max(100).default(100),
       maxLevelAboveParty: z.number().int().min(0).max(50).default(6),
       maxHealPerPlayerMinutes: z.number().int().min(0).default(2),
+      maxCurrencyGrantPerBeat: z.number().int().min(0).default(5000),
+      maxCurrencyGrantPerCampaign: z.number().int().min(0).default(50000),
+      minShopPriceMultiplier: z.number().min(0.1).max(1.0).default(0.75),
+      maxShopPriceMultiplier: z.number().min(1.0).max(5.0).default(1.5),
+      allowNegativeBalance: z.literal(false).default(false),
       allowBlockMutation: z.literal(false).default(false),
       allowPlayerHarm: z.literal(false).default(false),
     }).default({}),
@@ -160,6 +165,8 @@ export const CastMemberSchema = z.object({
   agenda: z.string().min(1),
   protected: z.boolean().default(true),
   overhearRadius: z.number().min(2).max(48).default(10),
+  shopId: z.string().regex(/^[a-z0-9_-]+$/).optional(),
+  shopMode: z.enum(["direct", "dialogue_and_shop"]).default("dialogue_and_shop"),
   trainerProfile: TrainerProfileSchema.optional(),
 });
 export type CastMember = z.infer<typeof CastMemberSchema>;
@@ -332,6 +339,43 @@ export const LeadSchema = z.object({
 });
 export type Lead = z.infer<typeof LeadSchema>;
 
+export const ShopItemSchema = z.object({
+  id: z.string().regex(/^[a-z0-9_-]+$/),
+  itemId: z.string().min(1),
+  displayName: z.string().optional(),
+  description: z.string().optional(),
+  category: z.string().min(1).default("general"),
+  count: z.number().int().min(1).max(64).default(1),
+  buyPrice: z.number().int().min(0),
+  sellPrice: z.number().int().min(0).optional(),
+  maxStockPerPlayer: z.number().int().min(1).max(9999).optional(),
+  unlockCondition: PredicateSchema.optional(),
+});
+export type ShopItem = z.infer<typeof ShopItemSchema>;
+
+export const ShopDefSchema = z.object({
+  id: z.string().regex(/^[a-z0-9_-]+$/),
+  title: z.string().min(1),
+  subtitle: z.string().optional(),
+  kind: z.enum(["server", "npc"]).default("npc"),
+  allowSell: z.boolean().default(true),
+  defaultSellRatio: z.number().min(0).max(1).default(0.5),
+  npcActorId: z.string().optional(),
+  categories: z.array(z.string()).default(["general"]),
+  items: z.array(ShopItemSchema).default([]),
+});
+export type ShopDef = z.infer<typeof ShopDefSchema>;
+
+export const ShopsConfigSchema = z.object({
+  currency: z.object({
+    name: z.string().min(1).default("Coins"),
+    symbol: z.string().min(1).default("₽"),
+    startingBalance: z.number().int().min(0).default(500),
+  }).default({}),
+  shops: z.array(ShopDefSchema).default([]),
+});
+export type ShopsConfig = z.infer<typeof ShopsConfigSchema>;
+
 export const StoryPackSchema = z.object({
   manifest: ManifestSchema,
   bounds: BoundsSchema,
@@ -342,6 +386,7 @@ export const StoryPackSchema = z.object({
   }),
   leads: z.array(LeadSchema).default([]),
   map: MapSettingsSchema.optional(),
+  shops: ShopsConfigSchema.optional(),
 });
 export type StoryPack = z.infer<typeof StoryPackSchema>;
 
@@ -371,7 +416,7 @@ function findOptionalModularFile(dir: string, stem: string): string | null {
 }
 
 /**
- * Loads either a modular story pack directory (manifest, bounds, zones, cast, plot, optional map)
+ * Loads either a modular story pack directory (manifest, bounds, zones, cast, plot, optional map, optional shops)
  * or a single bundled YAML/JSON file and validates it against StoryPackSchema.
  */
 export function loadStoryPack(dirOrFile: string): StoryPack {
@@ -384,6 +429,7 @@ export function loadStoryPack(dirOrFile: string): StoryPack {
     const castRaw = parseDataFile(findModularFile(dirOrFile, "cast"));
     const plotRaw = parseDataFile(findModularFile(dirOrFile, "plot"));
     const mapFile = findOptionalModularFile(dirOrFile, "map");
+    const shopsFile = findOptionalModularFile(dirOrFile, "shops");
     const zones = Array.isArray(zonesRaw)
       ? zonesRaw
       : (zonesRaw as Record<string, unknown>)?.zones ?? zonesRaw;
@@ -400,6 +446,7 @@ export function loadStoryPack(dirOrFile: string): StoryPack {
       cast,
       plot,
       ...(mapFile ? { map: parseDataFile(mapFile) } : {}),
+      ...(shopsFile ? { shops: parseDataFile(shopsFile) } : {}),
     };
   } else {
     raw = parseDataFile(dirOrFile);

@@ -210,6 +210,68 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
     }
   }
 
+  // Validate shop catalog and cast shopId links
+  const shopIds = new Set<string>();
+  if (pack.shops) {
+    for (const shop of pack.shops.shops) {
+      if (shopIds.has(shop.id)) {
+        errors.push({
+          severity: "error",
+          code: "DUPLICATE_SHOP",
+          location: `shops.${shop.id}`,
+          message: `Duplicate shop id '${shop.id}'.`,
+        });
+      }
+      shopIds.add(shop.id);
+      if (shop.npcActorId && !castIds.has(shop.npcActorId)) {
+        errors.push({
+          severity: "error",
+          code: "UNKNOWN_SHOP_NPC",
+          location: `shops.${shop.id}.npcActorId`,
+          message: `Shop '${shop.id}' references unknown npcActorId '${shop.npcActorId}'.`,
+        });
+      }
+      const itemIds = new Set<string>();
+      for (const item of shop.items) {
+        if (itemIds.has(item.id)) {
+          errors.push({
+            severity: "error",
+            code: "DUPLICATE_SHOP_ITEM",
+            location: `shops.${shop.id}.${item.id}`,
+            message: `Duplicate shop item id '${item.id}' in shop '${shop.id}'.`,
+          });
+        }
+        itemIds.add(item.id);
+        if (!/^[a-z0-9_.-]+:[a-z0-9_/.-]+$/.test(item.itemId)) {
+          errors.push({
+            severity: "error",
+            code: "INVALID_ITEM_ID",
+            location: `shops.${shop.id}.${item.id}`,
+            message: `Shop item '${item.id}' has invalid resource location '${item.itemId}'.`,
+          });
+        }
+        if (item.sellPrice !== undefined && item.sellPrice > item.buyPrice) {
+          warnings.push({
+            severity: "warning",
+            code: "SHOP_ARBITRAGE_WARNING",
+            location: `shops.${shop.id}.${item.id}`,
+            message: `Shop item '${item.id}' sellPrice (${item.sellPrice}) exceeds buyPrice (${item.buyPrice}).`,
+          });
+        }
+      }
+    }
+  }
+  for (const c of pack.cast) {
+    if (c.shopId && !shopIds.has(c.shopId)) {
+      errors.push({
+        severity: "error",
+        code: "UNKNOWN_CAST_SHOP",
+        location: `cast.${c.id}.shopId`,
+        message: `Cast member '${c.id}' references unknown shopId '${c.shopId}'.`,
+      });
+    }
+  }
+
   const nodeIds = new Set<string>();
   for (const n of pack.plot.nodes) {
     if (nodeIds.has(n.id)) {
