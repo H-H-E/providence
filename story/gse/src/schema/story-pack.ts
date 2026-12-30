@@ -531,15 +531,21 @@ export function loadStoryPack(dirOrFile: string): StoryPack {
     const zonesRaw = parseDataFile(findModularFile(dirOrFile, "zones"));
     const castRaw = parseDataFile(findModularFile(dirOrFile, "cast"));
     const plotRaw = parseDataFile(findModularFile(dirOrFile, "plot"));
+    const leadsFile = findOptionalModularFile(dirOrFile, "leads");
     const mapFile = findOptionalModularFile(dirOrFile, "map");
     const shopsFile = findOptionalModularFile(dirOrFile, "shops");
     const recipesFile = findOptionalModularFile(dirOrFile, "recipes");
+    const extensionsFile = findOptionalModularFile(dirOrFile, "extensions");
     const zones = Array.isArray(zonesRaw)
       ? zonesRaw
       : (zonesRaw as Record<string, unknown>)?.zones ?? zonesRaw;
     const cast = Array.isArray(castRaw)
       ? castRaw
       : (castRaw as Record<string, unknown>)?.cast ?? castRaw;
+    const leadsRaw = leadsFile ? parseDataFile(leadsFile) : undefined;
+    const leads = Array.isArray(leadsRaw)
+      ? leadsRaw
+      : (leadsRaw as Record<string, unknown> | undefined)?.leads ?? leadsRaw;
     const plot = Array.isArray(plotRaw)
       ? { nodes: plotRaw }
       : plotRaw;
@@ -549,9 +555,11 @@ export function loadStoryPack(dirOrFile: string): StoryPack {
       zones,
       cast,
       plot,
+      ...(leadsFile ? { leads } : {}),
       ...(mapFile ? { map: parseDataFile(mapFile) } : {}),
       ...(shopsFile ? { shops: parseDataFile(shopsFile) } : {}),
       ...(recipesFile ? { recipes: parseDataFile(recipesFile) } : {}),
+      ...(extensionsFile ? { extensions: parseDataFile(extensionsFile) } : {}),
     };
   } else {
     raw = parseDataFile(dirOrFile);

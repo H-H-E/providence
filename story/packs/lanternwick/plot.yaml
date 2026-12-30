@@ -1,0 +1,46 @@
+nodes:
+  - id: harbor
+    act: 1
+    title: The unlit lamp
+    summary: The harbor lamp is dark and the evening ferry will not sail without it.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: talk_keeper
+        scope: shared
+        title: Ask Edda about the lamp
+        description: Find Edda at the harbor quay and ask why the lamp is dark.
+        zoneId: harbor
+        actorId: keeper
+    outcomes:
+      - id: take_key
+        label: Take the spare key to the lighthouse
+        agentSelectable: true
+        stateDeltas:
+          - scope: world
+            key: lamp_state
+            op: set
+            value: lit
+        actions: []
+        nextNodeIds:
+          - lighthouse
+        summaryTemplate: Edda hands over the spare key and asks you to climb the lighthouse stair.
+    forcedRecoveryHints: []
+    allowRetryCycle: false
+    isEnding: false
+  - id: lighthouse
+    act: 2
+    title: The lighthouse stair
+    summary: The lamp room waits at the top of the winding stair.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: climb_stair
+        scope: shared
+        title: Climb to the lamp room
+        description: Walk up the lighthouse stair and check the lamp.
+        zoneId: lighthouse
+    outcomes: []
+    forcedRecoveryHints: []
+    allowRetryCycle: false
+    isEnding: true
