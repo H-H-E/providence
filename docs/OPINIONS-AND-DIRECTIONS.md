@@ -11,6 +11,13 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | H-H-E | Direction | Give players different personal stories that gradually intersect. One player's discovery should give someone else a reason to seek them out, share evidence or ask for help. |
 | 2026-12-29 | H-H-E | Direction | Support all three ways to play. Design for a regular 2–4 player party, friends who log in at different times and larger public servers with overlapping groups. [Multiplayer goals](ROADMAP.md#3-support-all-three-ways-to-play) |
 | 2026-12-29 | H-H-E | Preference | Demonstrate the story with players who have different personalities. Follow them across sessions and show when each starts needing the others. [Recorded season](SEASON.md) |
+| 2026-12-29 | codecraft3r | Direction | Make Story an optional additive mode built on the GSE model, not a replacement for classic Providence ("the GSE model is meant to be the future but we aren't replacing anything"). A player who ignores Story keeps an unchanged experience; story guides through NPCs and leads instead of becoming the core interaction surface. [Additive plan](../story/docs/ADDITIVE-STORY-PLAN.md) |
+| 2026-12-29 | codecraft3r | Decision | Story's default must not use main's earlier voting/council structure: forced ballots push players into interactions and turn the story into a chore. Retire the council to a legacy optional pack; opt-in happens in dialogue by accepting a lead, players are auto-enrolled on login, and `/pvs leave` mutes. [Wayhouse default pack](../story/packs/wayhouse.yaml) |
+| 2026-12-29 | codecraft3r | Decision | Co-op depth is preferred and can be strictly better than the solo route, but never the only option for normal beats; making co-op required for large world mutations is left open. [Plan D5](../story/docs/ADDITIVE-STORY-PLAN.md) |
+| 2026-12-29 | codecraft3r | Decision | State is case-scoped per group so parallel groups on one server do not leak facts, journals, NPC memory or rewards. [Plan D7](../story/docs/ADDITIVE-STORY-PLAN.md) |
+| 2026-12-29 | codecraft3r | Direction | Let emergent player-to-player and player-to-world play stand: do not obstruct players who team up on their own; notice emergent teams and lean in, count helpers as allied but not members, and only intervene if something becomes gamebreaking. [Emergent play plan](../story/docs/EMERGENT-PLAY-PLAN.md) |
+| 2026-12-29 | codecraft3r | Decision | The Journal is a "what I've done and what I need to do still" list: default To do / Done tab (case-wide done entries), with Cast & Bonds and Chronicle as secondary tabs; the HUD stays a minimal one-line tracker. [Journal spec](../DESIGN.md) |
+| 2026-12-29 | codecraft3r | Preference | Keep the HUD to the absolute minimum of useful info; make waypoints work with Xaero's world map; read player advancements and craft history as evidence. |
 
 ## Architecture and modpacks
 
@@ -19,6 +26,9 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | H-H-E | Decision | Keep original Providence as the default. After testing, bring five parts of John's engine into the optional add-on. These are NPCs, memory, AI direction, player UI and Cobblemon support. Preserve the original campaign and economy. [Integration](../README.md#what-we-kept-from-johns-engine) |
 | 2026-12-29 | H-H-E | Direction | Prioritize modpack flexibility for the next release. Give the LLM a configuration and let it adapt the campaign to each pack. Demonstrate distinct stories across very different packs using the same engine. [Roadmap](ROADMAP.md) |
 | 2026-12-29 | H-H-E | Direction | Build for Minecraft Java 1.21.1 on NeoForge. Verify Create and Cobblemon compatibility with playable scenarios. [Test profiles](TESTING.md) |
+| 2026-12-29 | codecraft3r | Direction | Keep story systems generic across modded Minecraft — do not require or limit the mod to Cobblemon. Add optional bridges for other mods (Create, AE2, Iron's Spells, Ars Nouveau, Mekanism, Farmer's Delight, Waystones) plus KubeJS custom recipes, shop/NPC shopkeepers and balance audit tools for the builder toolset. |
+| 2026-12-29 | codecraft3r | Decision | Restore the shops/economy/NPC shopkeeper layer dropped during the restructure, case-scoped and budgeted; the builder toolset also carries balance audit tooling. [Additive plan](../story/docs/ADDITIVE-STORY-PLAN.md) |
+| 2026-12-29 | codecraft3r | Decision | The additive roadmap supersedes the council-era docs/ROADMAP.md draft for Story. Merge resolution 2026-12-29: keep the additive roadmap at docs/ROADMAP.md, leave H-H-E's council draft in history at `9edf7ce`, and reconcile README/CONTRIBUTING with the additive model. [Roadmap](ROADMAP.md) |
 
 ## Developer experience and collaboration
 
@@ -30,6 +40,8 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | H-H-E | Preference | Make the README easy to navigate and visually distinctive. Explain the architecture, what was retained from John's work and how a new developer can safely extend it. [Contributor guide](../CONTRIBUTING.md) |
 | 2026-12-29 | H-H-E | Decision | Before undoing another contributor's decisions, agents must pause and ask their operator to consult the people affected. A request to merge quickly does not settle the scope. [Consultation process](../AGENTS.md#contribute-without-undoing-someone-elses-work) |
 | 2026-12-29 | H-H-E | Decision | Review available conversations before every commit and keep this record current, including views about other parts of Providence. |
+| 2026-12-29 | codecraft3r | Preference | Verify and push tested changes back to main promptly ("we build to push back to main"); pull main's changes into the working branch like a pull, resolve doc conflicts explicitly, and avoid force-pushes. |
+| 2026-12-29 | codecraft3r | Request | For the merge of john/gse-merged-enhanced into main: pull origin/main into the branch with a merge commit, take the additive roadmap on the docs/ROADMAP.md conflict, reconcile README/CONTRIBUTING with the additive model, and record these views here. |
 
 ## Maintaining this record
 

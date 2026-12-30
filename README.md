@@ -33,7 +33,7 @@ Noura hands Tarek three iron ingots. He votes against his patron. The families c
 
 That happened in [a six-session simulation with DeepSeek Flash](docs/SEASON.md). You can replay every vote, swap in your own director, or let your friends make a mess of the railway themselves.
 
-**Which build do I need?** The download above includes the full original campaign. For the four-player NPC mystery, build [Providence Story](story/README.md) alongside it. The two campaigns have separate commands, saves and votes.
+**Which build do I need?** The download above includes the full original campaign. For the optional NPC layer, leads and cases, build [Providence Story](story/README.md) alongside it. Story is additive by default (*The Wayhouse*); the old four-seat Switchyard mystery lives on as a legacy pack. The two systems have separate commands and saves.
 
 ## Play with friends
 
@@ -111,14 +111,14 @@ bash scripts/cobble-test.sh -PdemoTape=build/demo/plans.json
 
 | | Providence · default | Providence Story · optional |
 | --- | --- | --- |
-| Start | `/pv join` | `/pvs council join merchant` or choose `scout`, `medic` or `engineer` |
-| Players | One council per world, 2–4 delegates selected from enrolled players | One case per world with four reserved roles |
-| Decisions | Earn a vote, then choose Guild or Commons. A deadline and quorum let the council resolve. | Meet two partners, verify evidence and seal a ballot. All four votes are required. |
-| Runtime | One NeoForge mod. Java owns the rules and the village economy. | Both jars plus a Node.js process on the server. Java sends game events over WebSocket to the TypeScript engine that tracks the case. |
-| State | Overworld `data/providence.dat` | Overworld `data/providence_gse.dat` for NPC and zone bindings, plus a separate SQLite database per world for the story |
-| Configuration | `config/providence.properties` and the [Java director](src/main/java/dev/providence/core/Director.java) | `config/providence-gse.properties`, [story pack](story/packs/switchyard.yaml), [campaign](story/campaigns/last-carriage.yaml) and optional `GSE_*` settings |
+| Start | `/pv join` | Talk to an NPC and accept a lead (auto-enrolled on join; `/pvs leave` mutes, `/pvs join` resumes) |
+| Players | One council per world, 2–4 delegates selected from enrolled players | Open cases per world, opt-in by lead; soloable beats with cheaper co-op routes |
+| Decisions | Earn a vote, then choose Guild or Commons. A deadline and quorum let the council resolve. | Dialogue and objectives in the journal; no votes, ballots, quorums or reserved roles. Every normal beat is soloable; a second player makes it cheaper, shorter or opens an optional outcome. |
+| Runtime | One NeoForge mod. Java owns the rules and the village economy. | Both jars plus a Node.js process on the server. Java sends game events over WebSocket to the TypeScript engine that tracks each case. |
+| State | Overworld `data/providence.dat` | Overworld `data/providence_gse.dat` for NPC and zone bindings, plus a case-scoped SQLite database per world for cases, facts and shops |
+| Configuration | `config/providence.properties` and the [Java director](src/main/java/dev/providence/core/Director.java) | `config/providence-gse.properties`, the default [Wayhouse pack](story/packs/wayhouse.yaml) and optional `GSE_*` settings. The legacy Switchyard pack uses [story/packs/legacy/switchyard.yaml](story/packs/legacy/switchyard.yaml) and [story/packs/legacy/campaigns/last-carriage.yaml](story/packs/legacy/campaigns/last-carriage.yaml). |
 
-A vote to bring families home in the original *Last Carriage* charter affects settlement history, orders and trust. The [Switchyard mystery](story/README.md#the-last-carriage--replay-spoilers) uses the same railway setting for a different decision about children and a flood pump. Its ballot never pays out emeralds or changes the original council.
+A vote to bring families home in the original *Last Carriage* charter affects settlement history, orders and trust. The default [Wayhouse pack](story/packs/wayhouse.yaml) plays as an additive layer: talk to an innkeeper or miller, accept a lead and follow a short case with no votes. The legacy [Switchyard mystery](story/packs/legacy/switchyard.yaml) keeps the four-seat railway council for replay ([spoilers](story/README.md#the-last-carriage--replay-spoilers)) and is reachable only with explicit legacy flags. Its ballot never pays out emeralds or changes the original council.
 
 ### What we kept from John's engine
 
@@ -131,12 +131,13 @@ A vote to bring families home in the original *Last Carriage* charter affects se
 | [AI direction](story/gse/src/llm/) | Use the macro director to plan the story and the micro responder for dialogue. Both have offline defaults. |
 | [Player UI](story/src/main/java/dev/providence/story/client/) | Show conversations, a journal, objectives and waypoints. |
 | [Cobblemon adapter](story/src/main/java/dev/providence/story/compat/cobblemon/) | Use supported events such as a successful capture when Cobblemon is installed. |
+| [Optional mod bridges](story/src/main/java/dev/providence/story/compat/) | Guarded integrations for Waystones, Iron's Spells, FE, Mekanism, Ars Nouveau, AE2 and KubeJS; Cobblemon stays supported and Farmer's Delight cooking uses core item/block events. |
 
-The [four-player rules](story/gse/src/campaigns/council.ts) and [modpack adaptation](story/gse/src/campaigns/adapt.ts) build on those parts. We left out the separate shops, currency system and replacement campaign from John's branch. The original `/pv market`, trade and reward rules remain in place.
+The [four-player rules](story/gse/src/campaigns/council.ts) and [modpack adaptation](story/gse/src/campaigns/adapt.ts) still back the legacy Switchyard pack. Shops, NPC shopkeepers and a built-in economy (or optional CobbleDollars) are restored in Story: `/pvs shop [shopId]`, `/pvs balance` and `/pvs pay <player> <amount>`, with shop items unlocking from case facts. The original `/pv market`, trade and reward rules remain in place. Newer tooling adds `pack validate`, `pack audit`, `pack build-recipes` and `audit world`, plus generic event→fact bindings under `bounds.events`.
 
 ### Try the NPC mystery without Minecraft
 
-From the repository root, use Node 24 and pnpm. The demo uses scripted events and authored plans. It makes no model calls.
+From the repository root, use Node 24 and pnpm. The demo runs the default *Wayhouse* pack with scripted events, an authored plan and a mock director. It makes no model calls.
 
 ```sh
 cd story/gse
@@ -146,9 +147,9 @@ pnpm test
 node dist/cli.js demo
 ```
 
-Watch Noura match freight labels to Tarek's tickets. She still needs Salma's clinic records to identify the passengers. Tarek needs Idris's measurements to work out what the bridge can carry. The demo repeats the case with each player missing. Each time only one of four exchanges succeeds.
+Watch the innkeeper Mara offer `open_shop`, `ask_clue`, `goodbye` and `lead:cellar`. Accepting `lead:cellar` opens a case; visiting the cellar and millpond patches it solo, leaving `cellar_state=patched`. `node dist/cli.js demo --legacy` replays the old four-seat Switchyard council instead.
 
-**What changes with the modpack today?** The authored Create plan uses a cogwheel to test the pump. The Cobblemon plan uses an Electric-type capture to test a battery. With both mods installed, the authored Cobblemon plan takes priority. The premise, four roles and pairings stay fixed. The [roadmap](docs/ROADMAP.md) proposes distinct campaigns driven by pack configuration, with support for small parties, staggered play and public servers.
+**What changes with the modpack today?** The *Wayhouse* pack is authored for the base game; packs declare their leads, objectives and optional mod requirements. Optional mod bridges cover Waystones, Iron's Spells, FE, Mekanism, Ars Nouveau, AE2 and KubeJS alongside Cobblemon, while Farmer's Delight cooking uses core item/block events. Generic event→fact bindings live under `bounds.events`, and `pack validate`, `pack audit`, `pack build-recipes` and `audit world` check a pack before anyone joins. The legacy Switchyard pack still swaps in its Create cogwheel and Cobblemon Electric-capture proofs when those mods are installed ([legacy spoilers](story/README.md#the-last-carriage--replay-spoilers)). The [roadmap](docs/ROADMAP.md) describes the additive direction for regular parties, staggered sessions and public servers.
 
 [Build both mods](story/README.md#minecraft-1211) · [Trace a game event](CONTRIBUTING.md#follow-an-event) · [Add a task](CONTRIBUTING.md#add-a-story-task)
 

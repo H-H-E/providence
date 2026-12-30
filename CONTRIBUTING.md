@@ -12,8 +12,8 @@ Start a focused branch from current `main`. Check `git status --short --branch`,
 | --- | --- | --- |
 | A charter, vote, trust or market rule | [Campaign.java](src/main/java/dev/providence/core/Campaign.java) and [Director.java](src/main/java/dev/providence/core/Director.java) | One server-owned timeline. Keep Minecraft types out of the rules so the simulator runs them too. |
 | An investigation or item handoff | [Trails.java](src/main/java/dev/providence/core/Trails.java) and [Commands.java](src/main/java/dev/providence/Commands.java) | Inspecting preserves the item. Deliveries check both delegates, the cargo, distance and an empty slot before moving items. |
-| A character, location or plot condition | [Switchyard](story/packs/switchyard.yaml) and [pack schema](story/gse/src/schema/story-pack.ts) | Stable IDs, valid references and a reachable ending |
-| A role, clue or way to prove a task | [Campaign](story/campaigns/last-carriage.yaml), [plans](story/campaigns/plans/) and [adaptation](story/gse/src/campaigns/adapt.ts) | A supported task for each role and an authored path for offline play |
+| A character, location, lead or plot condition | [Wayhouse pack](story/packs/wayhouse.yaml), [legacy Switchyard](story/packs/legacy/switchyard.yaml) and [pack schema](story/gse/src/schema/story-pack.ts) | Stable IDs, valid references and a reachable ending |
+| A role, clue or way to prove a task | [Legacy campaign](story/packs/legacy/campaigns/last-carriage.yaml), [plans](story/packs/legacy/campaigns/plans/) and [adaptation](story/gse/src/campaigns/adapt.ts) | A supported task for each role and an authored path for offline play; additive packs use leads and objectives instead |
 | A new kind of game event or action | [Java bridge](story/src/main/java/dev/providence/story/bridge/), [protocol](story/gse/src/schema/protocol.ts) and [engine](story/gse/src/engine/story-engine.ts) | Existing adapters still connect. Optional mods can be absent. |
 | NPC dialogue, memory or the journal | [LLM](story/gse/src/llm/), [memory](story/gse/src/memory/), [packets](story/src/main/java/dev/providence/story/network/Payloads.java) and [client](story/src/main/java/dev/providence/story/client/) | Keep private notes out of overheard dialogue. Keep client classes off the dedicated server. |
 
@@ -53,27 +53,29 @@ For the NeoForge adapter, follow [the add-on build steps](story/README.md#minecr
 
 ```mermaid
 flowchart TD
-    A["NeoForge adapter"] -->|hello| B["Filter available tasks"]
-    C["Pack and campaign YAML"] --> B
-    B --> D["Validate new or saved plan"]
-    D --> F["Council rules"]
+    A["NeoForge adapter"] -->|hello| B["Filter available capabilities"]
+    C["Pack YAML (leads, nodes, bounds)"] --> B
+    B --> D["Validate lead, objective and saved plan"]
+    D --> F["Story rules and facts"]
     E["SQLite case"] -->|resume| D
     A -->|verified event| F
     F -->|save progress| E
-    F -->|private objective| G["Journal and HUD"]
+    F -->|To do / Done journal and HUD| G["Journal and HUD"]
 ```
 
-Trace `/pvs council show` on a Create server.
+Trace accepting a lead on the default Wayhouse pack.
 
-1. [Commands.java](story/src/main/java/dev/providence/story/Commands.java) reads the main-hand stack. [GseClient](story/src/main/java/dev/providence/story/bridge/GseClient.java) sends `player.item_shown` with the registry ID and count for an enrolled player. This proves possession only.
-2. [StoryEngine](story/gse/src/engine/story-engine.ts) routes the event to [Council.handle](story/gse/src/campaigns/council.ts). After the engineer's first exchange, the authored Create plan accepts `create:cogwheel`. A wrong item or an early showing earns no proof. Accepted event IDs are recorded with the case.
-3. After a match the engine sends journal updates through the [dispatcher](story/src/main/java/dev/providence/story/bridge/CapabilityDispatcher.java) to individual players. The engineer still has to meet the scout. The final transition checks `council_resolved`, which the engine derives from the case. Keep the final outcome `agentSelectable: false`. Never treat generated dialogue as evidence.
+1. Interacting with an NPC sends `npc.interact`. The engine returns deterministic dialogue choices including `lead:cellar` (reserved IDs, not model-invented). Choosing it sends `dialogue.choice` from [Commands.java](story/src/main/java/dev/providence/story/Commands.java) or the dialogue UI; [StoryEngine](story/gse/src/engine/story-engine.ts) accepts the lead and opens or joins a case scoped to the player's group. This proves the opt-in only.
+2. [StoryEngine](story/gse/src/engine/story-engine.ts) routes verified events to the open case. `player.enter_zone` for `cellar` sets the `visited:cellar` tag; visiting `millpond` completes the solo route. A second player's visit completes the cheaper co-op outcome instead. A wrong event or replay earns no proof; accepted event IDs are recorded with the case.
+3. After a match the engine sends journal updates through the [dispatcher](story/src/main/java/dev/providence/story/bridge/CapabilityDispatcher.java) to individual players: To do objectives on top and Done entries below, plus the one-line HUD. Keep ending outcomes `agentSelectable: false` and never treat generated dialogue as evidence.
+
+**Legacy council.** The old flow traces `/pvs council show` on a Create server: `player.item_shown` routes to [Council.handle](story/gse/src/campaigns/council.ts), which accepts the authored Create plan's `create:cogwheel` proof after the engineer's first exchange, and derives `council_resolved`. It only runs when the legacy Switchyard pack is served explicitly with `--pack` and `--campaign`.
 
 ## Bring your own director
 
 **Original game.** Start with the [six-session demo](docs/LOCAL-DEMO.md). Run `./gradlew demo --args="--agent python3 scripts/example_agent.py"` and then replay `build/demo/plans.json`. Use `-PdemoTape=build/demo/plans.json` with the combined test script to verify the same actions on NeoForge. Keep generated journals and private clues from actual users out of Git.
 
-**Story.** In [the sidecar config](story/gse/src/llm/config.ts), `GSE_MACRO_*` controls planning and action review. `GSE_MICRO_*` controls NPC responses. Both providers default to `mock`. The [campaign](story/campaigns/last-carriage.yaml) sets how to choose a plan for a new case.
+**Story.** In [the sidecar config](story/gse/src/llm/config.ts), `GSE_MACRO_*` controls planning and action review. `GSE_MICRO_*` controls NPC responses. Both providers default to `mock`. Additive packs need no campaign and run their authored leads and plans directly; the legacy [campaign](story/packs/legacy/campaigns/last-carriage.yaml) sets how to choose a plan for a new council case.
 
 | Mode | Behavior |
 | --- | --- |
@@ -81,22 +83,28 @@ Trace `/pvs council show` on a Create server.
 | `auto` | Try the configured macro model up to twice, then use a matching authored plan. With no model, go straight to the authored plan. |
 | `required` | Fail setup if no configured macro model returns a valid plan. |
 
-Give the model only eligible tasks and contacts. Validate IDs and role order. Keep player names, UUIDs, coordinates, raw chat, private clues and ballots out of prompts. Keep credentials in the server environment. The adapter and SQLite store can contain identifying data, so treat them as private. Nearby participants can overhear NPC speech.
+Give the model only eligible tasks and contacts. Validate IDs and role order. Keep player names, UUIDs, coordinates, raw chat, private clues and, in legacy packs, ballots out of prompts. Keep credentials in the server environment. The adapter and SQLite store can contain identifying data, so treat them as private. Nearby participants can overhear NPC speech.
 
 ## Build a new story pack
 
-A **modpack** determines what the server can do. A **story pack** supplies the cast, zones, plot and limits. A **campaign** assigns the work, and a **plan** chooses a concrete task and contact for each role.
+A **modpack** determines what the server can do. A **story pack** supplies the cast, zones, leads, plot, optional shops and recipes, and limits. A **campaign** assigns the work for the legacy four-role council, and a **plan** chooses a concrete task and contact for each role.
 
-1. Copy [the pack](story/packs/switchyard.yaml) and [the campaign](story/campaigns/last-carriage.yaml) under new names. Give them distinct IDs. Update the campaign's `plans[].packs` filters to match the new `manifest.id`. Keep a base plan last, after more specific mod combinations.
-2. Copy the applicable plan files. Reference real cast members and task IDs. Plan threads must follow the four roles in order. Discoveries correspond to role pairs 1+2, 3+4, 1+3 and 2+4. The ending texts follow ballot order, then the tie.
-3. Run [`validateStoryPackPath`](story/gse/src/validator/validate-pack.ts) on the copy in a test. It checks the pack itself. Also exercise the campaign with a simulated handshake for each supported set of mods. Verify the items are obtainable in the actual modpack. A task label cannot establish that.
-4. Start `serve` with your own `--pack`, `--campaign` and fresh `--db`. Confirm the expected NPCs, journals and choices in a disposable world.
+1. Copy [the Wayhouse pack](story/packs/wayhouse.yaml) under a new name and give it a distinct `manifest.id`. Declare NPCs and zones, the `leads` they offer, the plot nodes and objectives that follow, and the events/facts that prove them (`bounds.events` holds generic event→fact bindings). Add optional `shops` and `recipes` blocks when the pack needs them.
+2. Every normal beat needs a solo route, with a cheaper or shorter co-op route via an `any`/`countPlayers` condition (the Wayhouse cellar drains with two visitors or is patched by one who also visits the millpond). Keep outcomes `agentSelectable: false`, reference real cast and zone IDs, and give shop items unlock conditions based on case facts.
+3. Run `node dist/cli.js pack validate ../packs/<name>.yaml`, then `node dist/cli.js pack audit ../packs/<name>.yaml --json` and `pack build-recipes` when the pack ships recipes. Exercise the pack with a simulated handshake and scripted events in a test ([additive.test.ts](story/gse/src/additive.test.ts), [shops.test.ts](story/gse/src/shops.test.ts), [emergent.test.ts](story/gse/src/emergent.test.ts)). Verify the items are obtainable in the actual modpack; a task label cannot establish that.
+4. Start `serve` with your own `--pack` and a fresh `--db`, with no campaign, or add a demo fixture. Confirm the expected NPCs, leads, journals, shops and choices in a disposable world. Use a fresh database for a different pack or world.
+
+**Legacy council packs.** The four-seat Switchyard pack lives under `story/packs/legacy/`. Copy [story/packs/legacy/switchyard.yaml](story/packs/legacy/switchyard.yaml) and [story/packs/legacy/campaigns/last-carriage.yaml](story/packs/legacy/campaigns/last-carriage.yaml) under new names and update the campaign's `plans[].packs` filters to match the new `manifest.id`, keeping a base plan last after more specific mod combinations. Copy the applicable plan files from [story/packs/legacy/campaigns/plans/](story/packs/legacy/campaigns/plans/); plan threads must follow the four roles in order, discoveries correspond to role pairs 1+2, 3+4, 1+3 and 2+4, and ending texts follow ballot order, then the tie. Validate with [`validateStoryPackPath`](story/gse/src/validator/validate-pack.ts) and exercise the campaign with a simulated handshake for each supported set of mods. Run it from `story/gse` with explicit flags:
+
+```sh
+node dist/cli.js serve --pack ../packs/legacy/switchyard.yaml --campaign ../packs/legacy/campaigns/last-carriage.yaml --db data/yard.sqlite
+```
 
 ## Add a Story task
 
-Try a separate Create variant in which the engineer checks a pump shaft. This exercises the existing held-item event and preserves the shipped campaign.
+Try a separate Create variant in which the engineer checks a pump shaft. This exercises the existing held-item event and preserves the shipped legacy campaign; additive packs add objectives to plot nodes instead and need no campaign.
 
-1. Copy `story/campaigns/last-carriage.yaml` to `story/campaigns/shaft-test.yaml`. Set `id: shaft_test` and `adaptation: authored`. In the engineer role change the task list to `[shaft, iron]`. Keep the iron fallback.
+1. Copy `story/packs/legacy/campaigns/last-carriage.yaml` to `story/packs/legacy/campaigns/shaft-test.yaml`. Set `id: shaft_test` and `adaptation: authored`. In the engineer role change the task list to `[shaft, iron]`. Keep the iron fallback.
 2. In the copy, replace the `cog` entry under `tasks` with this rule.
 
    ```yaml
@@ -107,16 +115,16 @@ Try a separate Create variant in which the engineer checks a pump shaft. This ex
      mods: [create]
    ```
 
-3. Copy [create.yaml](story/campaigns/plans/create.yaml) to `story/campaigns/plans/shaft.yaml`. Set the engineer's `task` to `shaft` and rewrite the proof to explain how removing the drive frees six seats. Point the copied campaign's Create plan at `plans/shaft.yaml`. Plan paths resolve relative to the campaign file.
+3. Copy [create.yaml](story/packs/legacy/campaigns/plans/create.yaml) to `story/packs/legacy/campaigns/plans/shaft.yaml`. Set the engineer's `task` to `shaft` and rewrite the proof to explain how removing the drive frees six seats. Point the copied campaign's Create plan at `plans/shaft.yaml`. Plan paths resolve relative to the campaign file.
 4. Test in a fresh world with a separate database. From `story/gse` after the TypeScript build, run the following command and connect the modded server.
 
    ```sh
-   node dist/cli.js serve --pack ../packs/switchyard.yaml --campaign ../campaigns/shaft-test.yaml --db data/shaft-test.sqlite
+   node dist/cli.js serve --pack ../packs/legacy/switchyard.yaml --campaign ../packs/legacy/campaigns/shaft-test.yaml --db data/shaft-test.sqlite
    ```
 
 5. As the engineer, exchange clues with the medic. With Create alone, show the old cogwheel and verify the journal stays put. Show the shaft and check that the scout meeting unlocks. Without either optional mod, expect iron. With both installed, the Cobblemon plan comes first and still uses iron for the engineer.
 
-The standalone `demo` command always plays the bundled example. Add a fixture for your variant before submitting it. In the fixture, supply independent player actions. A test that reads the answer from the generated plan and supplies exactly that item will miss a broken mapping.
+The standalone `demo` command always plays the bundled Wayhouse pack; `node dist/cli.js demo --legacy` plays the legacy Switchyard example. Add a fixture for your variant before submitting it. In the fixture, supply independent player actions. A test that reads the answer from the generated plan and supplies exactly that item will miss a broken mapping.
 
 **When to add Java code.** Showing a shaft cannot prove the player built a working machine. A new observation needs a server-side hook. Follow the [Cobblemon example](story/src/main/java/dev/providence/story/compat/cobblemon/), advertise the event only when supported and test the absent-mod path. For a new action, implement [CapabilityHandler](story/src/main/java/dev/providence/story/bridge/CapabilityHandler.java), register the extension, restrict model proposals in [BoundsGuard](story/gse/src/engine/bounds-guard.ts) and recheck permissions and targets on the server thread. A model must never supply executable commands.
 
@@ -130,7 +138,7 @@ The standalone `demo` command always plays the bundled example. Add a fixture fo
 | Create integration | `bash scripts/create-test.sh` | The log must show Create loaded and the KINETIC charter exercised |
 | Investigations or Cobblemon | `bash scripts/cobble-test.sh` | Both investigators meet, use the correct registered items and finish at a lit campfire |
 | Packaging | `./gradlew build` then `jar tf build/libs/providence-1.1.0.jar` | Metadata present, no tests, saves, keys or third-party jars |
-| Story pack, task or director | From `story/gse`, run `pnpm run build`, `pnpm test` and `node dist/cli.js demo` | [Case tests](story/gse/src/council.test.ts) plus a fixture for the edited config. Check wrong evidence, missing players, ties, invalid plans and reconnects. |
+| Story pack, task or director | From `story/gse`, run `pnpm run build`, `pnpm test` (69 tests across 9 files; or `pnpm --dir story/gse test` from the root) and `node dist/cli.js demo`, plus `pack validate` and `pack audit` | [additive.test.ts](story/gse/src/additive.test.ts), [shops.test.ts](story/gse/src/shops.test.ts), [sensors.test.ts](story/gse/src/sensors.test.ts), [sensors-bindings.test.ts](story/gse/src/sensors-bindings.test.ts), [recipes.test.ts](story/gse/src/recipes.test.ts), [audit.test.ts](story/gse/src/audit.test.ts), [generic-seams.test.ts](story/gse/src/generic-seams.test.ts), [emergent.test.ts](story/gse/src/emergent.test.ts) and legacy [council.test.ts](story/gse/src/council.test.ts), plus a fixture for the edited config. Check wrong evidence, missing players, ties, invalid plans and reconnects. |
 | Story adapter or protocol | [Both add-on GameTests](story/README.md#minecraft-1211) plus the original matrix | Check `GSE GameTest passed` with and without Cobblemon. Confirm `/pv vote` remains registered. The test uses a loopback stand-in for the sidecar. |
 | Changes spanning both sides of the socket | Run the built sidecar and both jars on a disposable server | Exercise the actual handshake, a task, a disconnect and recovery. Check each journal from its intended client. |
 | Wording or chat UI | Two clients on a disposable world | Compare journal text, buttons, focus, wrapping and privacy |
@@ -145,11 +153,13 @@ For the optional real-model check, provide `AI_GATEWAY_API_KEY` through a truste
 4. Confirm that each delegate can finish a personal task or arrange a voluntary handoff. Try two players, a split ballot, a disconnect, a timeout, and four players who all prefer the same job.
 5. Add or adjust tests in `Simulation` and `CouncilGameTest`. Check why a count changed before updating an expectation. Record the new scenario and commands in the README.
 
+**Story differs.** Story adds cases through pack leads and objectives (see [Build a new story pack](#build-a-new-story-pack)), not through `Campaign.Story`; its state lives in the case-scoped SQLite database.
+
 ## Change a saved field safely
 
 Keep a small synthetic pre-change ledger for regression tests. Read it with the proposed loader, migrate once, save and read again. Assert participant identities, private tasks, progress, ballots, deadline, claims and the paid-call counter. Preserve unknown versions for investigation. Avoid silently replacing a failed load with an empty campaign. Document rollback and how to restore a backup while the server is stopped.
 
-For Story, stop the game server and the sidecar. Back up the world, its matching SQLite database and the exact configs together. [WorldStateData](story/src/main/java/dev/providence/story/WorldStateData.java) binds the world to zones and NPCs. [Council.open](story/gse/src/campaigns/council.ts) reuses the saved plan and checks campaign settings, pack ID and version. Editing a plan file will not reroll a saved case. Use a new test database when iterating. Restore matching versions together for rollback.
+For Story, stop the game server and the sidecar. Back up the world, its matching SQLite database and the exact configs together. [WorldStateData](story/src/main/java/dev/providence/story/WorldStateData.java) binds the world to zones and NPCs. Cases are scoped in SQLite per world: `cases` plus case-scoped facts, objectives, NPC memory, budgets and balances. [StoryEngine](story/gse/src/engine/story-engine.ts) opens or joins a case from an accepted lead and reuses its saved state; editing pack leads or plans will not reroll a saved case. Use a new test database when iterating. Restore matching versions together for rollback.
 
 ## Review checklist
 
