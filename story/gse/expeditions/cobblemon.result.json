@@ -1,0 +1,15 @@
+{
+  "title": "A River Without Shadows",
+  "outcomes": [
+    "stock",
+    "refuge"
+  ],
+  "history": [
+    "bo · Bo scans the first Magikarp in a week. Its nursery is upstream of the supposedly impassable dam. (Ranger trust 0)",
+    "inez · Inez seals her survey. The ranger shares an unpublished spawning record. (Ranger trust 2)",
+    "kit · Kit matches a Feebas scan to the old record. Two species need the same shallow side channel. (Ranger trust 3)",
+    "sam · Sam diverts the hatchery supply into a refuge. Both species spawn. The village must buy food until spring. (Ranger trust 3)"
+  ],
+  "ending": "refuge",
+  "available": []
+}

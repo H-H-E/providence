@@ -1,0 +1,99 @@
+plan:
+  title: A River Without Shadows
+  witness: Ranger
+  roles:
+    inez: Publish the survey
+    bo: Find the missing school
+    kit: Save the hatchery
+    sam: Protect the fishing village
+  cards:
+    - id: sight
+      role: bo
+      kind: scan
+      target: cobblemon:magikarp
+      scene: Bo scans the first Magikarp in a week. Its nursery is upstream of the
+        supposedly impassable dam.
+    - id: public
+      role: inez
+      kind: offer
+      target: minecraft:map
+      scene: Inez publishes the nesting site. The fishers arrive before the ranger.
+      needs:
+        - sight
+      excludes:
+        - seal
+    - id: seal
+      role: inez
+      kind: offer
+      target: minecraft:book
+      scene: Inez seals her survey. The ranger shares an unpublished spawning record.
+      needs:
+        - sight
+      excludes:
+        - public
+      change: 2
+    - id: sample
+      role: kit
+      kind: scan
+      target: cobblemon:feebas
+      scene: Kit matches a Feebas scan to the old record. Two species need the same
+        shallow side channel.
+      needs:
+        - seal
+      trust: 2
+      change: 1
+    - id: refuge
+      role: sam
+      kind: offer
+      target: minecraft:water_bucket
+      scene: Sam diverts the hatchery supply into a refuge. Both species spawn. The
+        village must buy food until spring.
+      needs:
+        - sample
+      trust: 3
+      ending: true
+    - id: quota
+      role: sam
+      kind: offer
+      target: minecraft:fishing_rod
+      scene: Sam bargains for a daily catch limit in exchange for access to the
+        survey.
+      needs:
+        - public
+    - id: stock
+      role: kit
+      kind: offer
+      target: minecraft:bucket
+      scene: Kit stocks the hatchery. The village eats this winter, but nobody learns
+        what else bred in the channel.
+      needs:
+        - quota
+      ending: true
+enabled:
+  - bo scan cobblemon:magikarp
+  - inez offer minecraft:map
+  - inez offer minecraft:book
+  - kit scan cobblemon:feebas
+  - sam offer minecraft:water_bucket
+  - sam offer minecraft:fishing_rod
+  - kit offer minecraft:bucket
+fixture:
+  items:
+    - id: minecraft:book
+    - id: minecraft:bucket
+    - id: minecraft:fishing_rod
+    - id: minecraft:map
+    - id: minecraft:water_bucket
+events:
+  - role: bo
+    kind: scan
+    target: cobblemon:magikarp
+  - role: inez
+    kind: offer
+    target: minecraft:book
+  - role: kit
+    kind: scan
+    target: cobblemon:feebas
+  - role: sam
+    kind: offer
+    target: minecraft:water_bucket

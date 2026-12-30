@@ -1,0 +1,22 @@
+stock: { torque: 1, freight: 0, meals: 1, fares: 0 }
+actions:
+  weather:
+    jam: { torque: -1 }
+    pay_day: { fares: 1 }
+    visitors: { meals: -1, fares: 1 }
+  bo:
+    turn_crank: { torque: 1 }
+    gear_up: { fares: -1, torque: 3 }
+    feed_shift: { meals: -1, torque: 2 }
+  kit:
+    move_train: { torque: -2, freight: 3 }
+    push_cart: { freight: 1 }
+    carry_passengers: { torque: -1, fares: 2 }
+  inez:
+    run_mill: { torque: -1, meals: 2 }
+    serve_cargo: { freight: -1, meals: 2 }
+    sell_ticket: { fares: 1 }
+  sam:
+    export: { freight: -2, fares: 4 }
+    public_supper: { meals: -2, fares: 1 }
+    walk_line: { freight: 1 }

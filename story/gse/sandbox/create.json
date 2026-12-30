@@ -1,0 +1,50 @@
+[
+  {
+    "move": "feed_shift",
+    "note": "Bo gives the last station pie to the two kids willing to turn the jammed flywheel. The waiting room smells of onions."
+  },
+  {
+    "move": "move_train",
+    "note": "Kit uses both turns of power to pull three flour wagons out of the cutting. The passenger coach stays behind."
+  },
+  {
+    "move": "serve_cargo",
+    "note": "Inez breaks a merchant’s seal to bake two trays for the stranded passengers. She pockets the snapped wire."
+  },
+  {
+    "move": "export",
+    "note": "Sam sells the last two wagons to buy four fare vouchers. The merchant asks for three signed receipts."
+  },
+  {
+    "move": "turn_crank",
+    "note": "Bo turns the crank alone. The kids are in the ticket office drawing a third receipt in crayon."
+  },
+  {
+    "move": "carry_passengers",
+    "note": "Kit gets the passengers home at last. Their conductor offers the passenger list as proof of where the flour went."
+  },
+  {
+    "move": "sell_ticket",
+    "note": "With no freight or power, Inez opens the ticket window. The first buyer is the merchant. He wants to see the cutting."
+  },
+  {
+    "move": "public_supper",
+    "note": "Sam spends the last trays on an impromptu hearing. Every passenger signs the paper tablecloth. The merchant folds it into his coat."
+  },
+  {
+    "move": "gear_up",
+    "note": "Bo spends a fare voucher on a gearbox so the kids never have to crank the wheel again."
+  },
+  {
+    "move": "carry_passengers",
+    "note": "Kit takes the merchant to the cutting. There he sees the two kids still waiting for their wages."
+  },
+  {
+    "move": "run_mill",
+    "note": "Inez mills the station’s own grain. For the first time she can bake without cutting a seal."
+  },
+  {
+    "move": "public_supper",
+    "note": "At supper the merchant receipts the missing flour as crew provisions. He hires the two kids to sell breakfast tickets. They insist on cash."
+  }
+]
