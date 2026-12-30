@@ -61,6 +61,44 @@ final class Commands {
             rt.client.withdraw(id);
             return reply(c.getSource(), "Story paused for you. Use /pvs join to resume.");
         }));
+
+        // Economy commands
+        root.then(literal("balance").executes(c -> {
+            ServerPlayer p = c.getSource().getPlayerOrException();
+            var rt = current.get();
+            if (rt == null) return 0;
+            return reply(c.getSource(), "Balance: " + rt.economy.currencySymbol() + rt.economy.getBalance(p)
+                    + " " + rt.economy.currencyName() + " [" + rt.economy.providerId() + "]");
+        }));
+        root.then(literal("pay")
+                .then(argument("player", EntityArgument.player())
+                        .then(argument("amount", LongArgumentType.longArg(1L)).executes(c -> {
+                            ServerPlayer from = c.getSource().getPlayerOrException();
+                            ServerPlayer to = EntityArgument.getPlayer(c, "player");
+                            long amt = LongArgumentType.getLong(c, "amount");
+                            var rt = current.get();
+                            if (rt == null) return 0;
+                            boolean ok = rt.economy.transfer(from, to, amt);
+                            if (!ok) return reply(c.getSource(), "Payment failed (check funds or target).");
+                            to.sendSystemMessage(Component.literal("✦ Received " + rt.economy.currencySymbol() + amt
+                                    + " from " + from.getGameProfile().getName() + "."));
+                            return reply(c.getSource(), "Paid " + rt.economy.currencySymbol() + amt + " to " + to.getGameProfile().getName() + ".");
+                        }))));
+
+        // Shop commands
+        root.then(literal("shop")
+                .executes(c -> {
+                    ServerPlayer p = c.getSource().getPlayerOrException();
+                    var rt = current.get();
+                    if (rt == null) return 0;
+                    return rt.shops.openShop(p, rt.shops.defaultServerShopId(), "", null) ? 1 : 0;
+                })
+                .then(argument("shopId", StringArgumentType.word()).executes(c -> {
+                    ServerPlayer p = c.getSource().getPlayerOrException();
+                    var rt = current.get();
+                    if (rt == null) return 0;
+                    return rt.shops.openShop(p, StringArgumentType.getString(c, "shopId"), "", null) ? 1 : 0;
+                })));
         var council = literal("council").executes(c ->
                 councilEvent(c.getSource(), current.get(), "status", "", null));
         for (String verb : List.of("join", "vote")) {
@@ -139,6 +177,37 @@ final class Commands {
             rt.client.connectNow();
             return reply(c.getSource(), "Reconnecting to Providence GSE sidecar...");
         }));
+
+        // Admin economy commands
+        var econ = literal("econ");
+        econ.then(literal("give").then(argument("player", EntityArgument.player()).then(argument("amount", LongArgumentType.longArg(1L)).executes(c -> {
+            var rt = current.get();
+            if (rt == null) return 0;
+            ServerPlayer p = EntityArgument.getPlayer(c, "player");
+            long amt = LongArgumentType.getLong(c, "amount");
+            rt.economy.deposit(p, amt, "admin_give");
+            return reply(c.getSource(), "Gave " + rt.economy.currencySymbol() + amt + " to " + p.getGameProfile().getName()
+                    + " (balance=" + rt.economy.getBalance(p) + ").");
+        }))));
+        econ.then(literal("take").then(argument("player", EntityArgument.player()).then(argument("amount", LongArgumentType.longArg(1L)).executes(c -> {
+            var rt = current.get();
+            if (rt == null) return 0;
+            ServerPlayer p = EntityArgument.getPlayer(c, "player");
+            long amt = LongArgumentType.getLong(c, "amount");
+            boolean ok = rt.economy.withdraw(p, amt, "admin_take");
+            return reply(c.getSource(), ok
+                    ? "Took " + rt.economy.currencySymbol() + amt + " from " + p.getGameProfile().getName() + " (balance=" + rt.economy.getBalance(p) + ")."
+                    : "Insufficient funds.");
+        }))));
+        econ.then(literal("set").then(argument("player", EntityArgument.player()).then(argument("amount", LongArgumentType.longArg(0L)).executes(c -> {
+            var rt = current.get();
+            if (rt == null) return 0;
+            ServerPlayer p = EntityArgument.getPlayer(c, "player");
+            long amt = LongArgumentType.getLong(c, "amount");
+            rt.economy.setBalance(p, amt, "admin_set");
+            return reply(c.getSource(), "Set " + p.getGameProfile().getName() + " balance to " + rt.economy.currencySymbol() + amt + ".");
+        }))));
+        admin.then(econ);
 
         // Admin zone commands (sphere + box)
         var zone = literal("zone");
@@ -239,6 +308,7 @@ final class Commands {
         if (rt == null) return "Providence GSE inactive.";
         return "Providence GSE • connected=" + rt.client.isConnected()
                 + " • story=" + rt.client.activeStory()
+                + " • econ=" + rt.economy.providerId()
                 + " • caps=" + rt.dispatcher.allDescriptors().size()
                 + " • zones=" + rt.zones.listZones().size()
                 + " • npcs=" + rt.npcs.allLive().size()

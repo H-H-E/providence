@@ -41,7 +41,9 @@ public final class GseGameTest {
     private static final List<String> REQUIRED_CORE_CAPS = List.of(
             "core:npc_spawn", "core:dialogue_open", "core:overhear_notify", "core:journal_sync",
             "core:waypoint_set", "core:waypoint_clear",
-            "core:map_apply_settings"
+            "core:map_apply_settings", "core:item_grant",
+            "econ:get_balance", "econ:grant_currency", "econ:charge_currency",
+            "shop:sync_catalog", "shop:open_shop", "shop:set_discount"
     );
     private static final List<String> REQUIRED_COBBLE_CAPS = List.of(
             "cobblemon:spawn_pokemon",
@@ -172,7 +174,7 @@ public final class GseGameTest {
 
                         h.assertTrue(ModList.get().isLoaded("providence"), "Original Providence missing");
                         h.assertTrue(ash.server.getCommands().getDispatcher().getRoot().getChild("pv").getChild("vote") != null, "Missing original vote");
-                        h.assertTrue(!ws.advertisedCaps.contains("shop:sync_catalog"), "Shop must not be present");
+                        h.assertTrue(ws.advertisedCaps.contains("shop:sync_catalog"), "Shop capabilities must be present");
                         for (var player : List.of(ash, maya)) {
                             ash.server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "pvs join");
                         }

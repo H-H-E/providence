@@ -9,9 +9,11 @@ import dev.providence.story.bridge.GseClient;
 import dev.providence.story.bridge.MapSettingsManager;
 import dev.providence.story.bridge.ZoneManager;
 import dev.providence.story.compat.cobblemon.CobblemonHook;
+import dev.providence.story.econ.EconomyService;
 import dev.providence.story.network.Payloads;
 import dev.providence.story.npc.NpcManager;
 import dev.providence.story.npc.StoryNpcEntity;
+import dev.providence.story.shop.ShopManager;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -69,6 +71,8 @@ public final class Providence {
         public final ZoneManager zones;
         public final NpcManager npcs;
         public final MapSettingsManager mapSettings;
+        public final EconomyService economy;
+        public final ShopManager shops;
         public final CapabilityDispatcher dispatcher;
         public final GseClient client;
         public final boolean cobblemonLoaded;
@@ -84,8 +88,12 @@ public final class Providence {
             this.client = new GseClient(config.gseUrl(), config.authToken(), config.reconnectSeconds(), this::buildHello);
             this.dispatcher = new CapabilityDispatcher(server, zones, npcs, client::participates);
             this.mapSettings = new MapSettingsManager(server, zones, npcs);
+            this.economy = new EconomyService(server, data, config, client, zones);
+            this.shops = new ShopManager(server, data, economy, client, zones, config.serverShopId());
 
             dispatcher.addExtension(mapSettings);
+            dispatcher.addExtension(economy);
+            dispatcher.addExtension(shops);
 
             Optional<CapabilityHandler> cobble = CobblemonHook.tryInit(server, client, zones, npcs, mapSettings);
             cobble.ifPresent(handler -> {
@@ -162,8 +170,11 @@ public final class Providence {
     /** Test/runtime helper allowing GameTest to attach a loopback GSE URL cleanly. */
     public static Runtime reconnectForUrl(MinecraftServer server, String wsUrl) {
         if (active != null) active.close();
+        Config loaded = Config.load();
         active = new Runtime(server, new Config(
-                true, wsUrl, "", 10.0, 5));
+                true, wsUrl, "", 10.0, 5,
+                loaded.economyProvider(), loaded.currencyName(), loaded.currencySymbol(),
+                loaded.startingBalance(), loaded.serverShopId()));
         active.client.connectNow();
         return active;
     }
@@ -184,6 +195,8 @@ public final class Providence {
                 (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onSyncObjectives(payload)));
         reg.playToClient(Payloads.OverhearPayload.TYPE, Payloads.OverhearPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onOverhear(payload)));
+        reg.playToClient(Payloads.OpenShopPayload.TYPE, Payloads.OpenShopPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onOpenShop(payload)));
         reg.playToServer(Payloads.DialogueReplyPayload.TYPE, Payloads.DialogueReplyPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> {
                     if (ctx.player() instanceof ServerPlayer sp) handleDialogueReply(sp, payload);
@@ -195,6 +208,19 @@ public final class Providence {
                         if (!json.isEmpty() && CapabilityDispatcher.canSend(sp, Payloads.SyncJournalPayload.TYPE)) {
                             PacketDistributor.sendToPlayer(sp, new Payloads.SyncJournalPayload(json));
                         }
+                    }
+                }));
+        reg.playToServer(Payloads.RequestShopPayload.TYPE, Payloads.RequestShopPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() instanceof ServerPlayer sp && active != null) {
+                        StoryNpcEntity npc = payload.actorId().isBlank() ? null : active.npcs.find(payload.actorId());
+                        active.shops.openShop(sp, payload.shopId(), payload.actorId(), npc != null ? npc.displayName() : null);
+                    }
+                }));
+        reg.playToServer(Payloads.ShopTransactionPayload.TYPE, Payloads.ShopTransactionPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() instanceof ServerPlayer sp && active != null) {
+                        active.shops.executeTransaction(sp, payload.shopId(), payload.offerId(), payload.action(), payload.quantity());
                     }
                 }));
     }
@@ -268,6 +294,12 @@ public final class Providence {
                 active.zones.zoneAt(p), null, List.of(), payload);
     }
 
+    public static void handleNpcShopOpen(ServerPlayer player, StoryNpcEntity npc) {
+        Runtime rt = active;
+        if (rt == null) return;
+        rt.shops.openShop(player, npc.shopId(), npc.actorId(), npc.displayName());
+    }
+
     public static void handleNpcInteract(ServerPlayer player, StoryNpcEntity npc) {
         Runtime rt = active;
         if (rt == null) return;
@@ -293,6 +325,7 @@ public final class Providence {
                     "...",
                     "thinking",
                     false,
+                    npc.shopId(),
                     List.of()
             ));
         }
@@ -346,6 +379,7 @@ public final class Providence {
             void syncJournal(Payloads.SyncJournalPayload payload);
             void syncObjectives(Payloads.SyncObjectivesPayload payload);
             void overhear(Payloads.OverhearPayload payload);
+            void openShop(Payloads.OpenShopPayload payload);
         }
 
         private static volatile Handler handler;
@@ -357,5 +391,6 @@ public final class Providence {
         static void onSyncJournal(Payloads.SyncJournalPayload p) { if (handler != null) handler.syncJournal(p); }
         static void onSyncObjectives(Payloads.SyncObjectivesPayload p) { if (handler != null) handler.syncObjectives(p); }
         static void onOverhear(Payloads.OverhearPayload p) { if (handler != null) handler.overhear(p); }
+        static void onOpenShop(Payloads.OpenShopPayload p) { if (handler != null) handler.openShop(p); }
     }
 }

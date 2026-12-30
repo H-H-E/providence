@@ -46,6 +46,8 @@ public final class WorldStateData extends SavedData {
         public String dimension;
         public int x, y, z;
         public String movementMode = "anchored";
+        public String shopId = "";
+        public String shopMode = "dialogue_and_shop";
     }
 
     public static final class Snapshot {
@@ -53,6 +55,9 @@ public final class WorldStateData extends SavedData {
         public String worldId = UUID.randomUUID().toString();
         public Map<String, ZoneAnchor> zones = new LinkedHashMap<>();
         public Map<String, NpcBinding> npcs = new LinkedHashMap<>();
+        public Map<String, Long> balances = new LinkedHashMap<>();
+        public Map<String, Integer> shopPurchases = new LinkedHashMap<>();
+        public Map<String, Double> shopMultipliers = new LinkedHashMap<>();
     }
 
     public final Snapshot state;
@@ -69,6 +74,9 @@ public final class WorldStateData extends SavedData {
         } else {
             if (loaded.zones == null) loaded.zones = new LinkedHashMap<>();
             if (loaded.npcs == null) loaded.npcs = new LinkedHashMap<>();
+            if (loaded.balances == null) loaded.balances = new LinkedHashMap<>();
+            if (loaded.shopPurchases == null) loaded.shopPurchases = new LinkedHashMap<>();
+            if (loaded.shopMultipliers == null) loaded.shopMultipliers = new LinkedHashMap<>();
             if (loaded.worldId == null || loaded.worldId.isBlank()) loaded.worldId = UUID.randomUUID().toString();
             for (ZoneAnchor z : loaded.zones.values()) {
                 if (z.shapeKind == null || z.shapeKind.isBlank()) z.shapeKind = "sphere";

@@ -63,6 +63,8 @@ public final class NpcManager {
         String badgeColor = params.has("badgeColor") ? params.get("badgeColor").getAsString() : "#60a5fa";
         double overhearRadius = params.has("overhearRadius") ? params.get("overhearRadius").getAsDouble() : 10.0;
         boolean isProtected = !params.has("protected") || params.get("protected").getAsBoolean();
+        String shopId = params.has("shopId") ? params.get("shopId").getAsString() : "";
+        String shopMode = params.has("shopMode") ? params.get("shopMode").getAsString() : "dialogue_and_shop";
 
         WorldStateData.ZoneAnchor zone = zones.resolveOrCreate(zoneId, zoneName, hint);
         ServerLevel level = zones.levelFor(zone);
@@ -76,9 +78,11 @@ public final class NpcManager {
             int jitter = Math.abs(actorId.hashCode()) % 5;
             npc.moveTo(home.getX() + 0.5 + (jitter - 2), home.getY(), home.getZ() + 0.5, 0.0F, 0.0F);
             npc.configure(actorId, name, role, zoneId, home, zone.radius, movementMode, skinPreset, badgeColor, overhearRadius, isProtected);
+            npc.setShop(shopId, shopMode);
             level.addFreshEntity(npc);
         } else {
             npc.configure(actorId, name, role, zoneId, home, zone.radius, movementMode, skinPreset, badgeColor, overhearRadius, isProtected);
+            npc.setShop(shopId, shopMode);
         }
 
         if (params.has("patrolWaypoints") && params.get("patrolWaypoints").isJsonArray()) {
@@ -99,6 +103,8 @@ public final class NpcManager {
         binding.y = home.getY();
         binding.z = home.getZ();
         binding.movementMode = movementMode;
+        binding.shopId = shopId;
+        binding.shopMode = shopMode;
         data.state.npcs.put(actorId, binding);
         data.setDirty();
         return npc;

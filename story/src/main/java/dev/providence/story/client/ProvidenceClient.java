@@ -34,6 +34,13 @@ public final class ProvidenceClient {
             "key.categories.providence"
     );
 
+    private static final KeyMapping SHOP_KEY = new KeyMapping(
+            "key.providence.shop",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_B,
+            "key.categories.providence"
+    );
+
     private static final KeyMapping HUD_KEY = new KeyMapping(
             "key.providence.hud",
             InputConstants.Type.KEYSYM,
@@ -53,6 +60,7 @@ public final class ProvidenceClient {
     @SubscribeEvent
     public static void registerKeys(RegisterKeyMappingsEvent e) {
         e.register(JOURNAL_KEY);
+        e.register(SHOP_KEY);
         e.register(HUD_KEY);
     }
 
@@ -108,6 +116,16 @@ public final class ProvidenceClient {
                 }
             }
 
+            @Override
+            public void openShop(Payloads.OpenShopPayload payload) {
+                Minecraft mc = Minecraft.getInstance();
+                if (mc.screen instanceof ShopScreen ss) {
+                    ss.applyUpdate(payload.shopJson());
+                } else {
+                    mc.setScreen(new ShopScreen(payload.shopJson()));
+                }
+            }
+
         });
         NeoForge.EVENT_BUS.addListener(ProvidenceClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(ProvidenceClient::onLoggingOut);
@@ -125,6 +143,9 @@ public final class ProvidenceClient {
         while (JOURNAL_KEY.consumeClick()) {
             PacketDistributor.sendToServer(new Payloads.RequestJournalPayload(true));
             mc.setScreen(new JournalScreen(cachedJournalJson));
+        }
+        while (SHOP_KEY.consumeClick()) {
+            PacketDistributor.sendToServer(new Payloads.RequestShopPayload("", ""));
         }
         while (HUD_KEY.consumeClick()) {
             ObjectiveHudOverlay.toggleVisible();

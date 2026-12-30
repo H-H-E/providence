@@ -72,6 +72,13 @@ public final class DialogueScreen extends Screen {
                 panelLeft + panelW - 24, panelTop + 7, 16, 15,
                 Component.literal("✕"), RpgUi.ButtonStyle.GHOST, b -> onClose()
         ));
+        if (state.shopId() != null && !state.shopId().isBlank()) {
+            addRenderableWidget(new RpgUi.RpgButton(
+                    panelLeft + panelW - 74, panelTop + 7, 46, 15,
+                    Component.literal("Shop"), RpgUi.ButtonStyle.ACCENT,
+                    b -> PacketDistributor.sendToServer(new Payloads.RequestShopPayload(state.shopId(), state.actorId()))
+            ));
+        }
 
         // Floating JRPG choice stack cleanly above the right side of the dialogue box
         int maxLabelW = 0;
@@ -187,7 +194,7 @@ public final class DialogueScreen extends Screen {
         g.drawString(this.font, clippedHeader, plateX + 6, plateY + 5, RpgUi.INK_PRIMARY, true);
 
         String badgeText = waitingReply ? "thinking..." : state.tone();
-        int rightReserved = 30;
+        int rightReserved = (state.shopId() != null && !state.shopId().isBlank()) ? 80 : 30;
         int pillW = this.font.width(badgeText) + 8;
         int pillX = panelLeft + panelW - rightReserved - pillW;
         int pillColor = waitingReply ? RpgUi.BRASS_BRIGHT : accent;

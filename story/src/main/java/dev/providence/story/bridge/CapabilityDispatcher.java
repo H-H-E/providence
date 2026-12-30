@@ -7,13 +7,16 @@ import dev.providence.story.network.Payloads;
 import dev.providence.story.npc.NpcManager;
 import dev.providence.story.npc.StoryNpcEntity;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.*;
@@ -22,7 +25,7 @@ import java.util.*;
 public final class CapabilityDispatcher {
     private static final List<CapabilityHandler.Descriptor> CORE_DESCRIPTORS = List.of(
             new CapabilityHandler.Descriptor("core:npc_spawn", "Spawn or rebind a protected StoryNpcEntity inside a semantic zone.",
-                    Map.of("actorId", "string", "name", "string", "role", "string", "zoneId", "string", "movementMode", "string"),
+                    Map.of("actorId", "string", "name", "string", "role", "string", "zoneId", "string", "movementMode", "string", "shopId", "string?", "shopMode", "string?"),
                     List.of("core", "npc")),
             new CapabilityHandler.Descriptor("core:npc_assign_zone", "Assign an existing story NPC to a zone and movement mode.",
                     Map.of("actorId", "string", "zoneId", "string", "movementMode", "string"),
@@ -56,7 +59,10 @@ public final class CapabilityDispatcher {
                     List.of("core", "world")),
             new CapabilityHandler.Descriptor("core:world_announce", "Broadcast a plain-text story announcement to online players.",
                     Map.of("text", "string", "tone", "string?"),
-                    List.of("core", "world"))
+                    List.of("core", "world")),
+            new CapabilityHandler.Descriptor("core:item_grant", "Grant a bounded item stack to a player.",
+                    Map.of("playerId", "string", "itemId", "string", "count", "number"),
+                    List.of("core", "reward"))
     );
 
     private static final List<String> CORE_EVENTS = List.of(
@@ -169,6 +175,7 @@ public final class CapabilityDispatcher {
                     }
                     yield CapabilityHandler.CommandResult.success(new JsonObject());
                 }
+                case "core:item_grant" -> itemGrant(params);
                 default -> CapabilityHandler.CommandResult.failure("Unsupported capability: " + capabilityId);
             };
         } catch (RuntimeException ex) {
@@ -204,6 +211,7 @@ public final class CapabilityDispatcher {
         }
         String npcName = params.has("npcName") ? params.get("npcName").getAsString() : (npc != null ? npc.displayName() : actorId);
         String text = params.get("text").getAsString();
+        String shopId = params.has("shopId") ? params.get("shopId").getAsString() : (npc != null ? npc.shopId() : "");
         Payloads.OpenDialoguePayload payload = new Payloads.OpenDialoguePayload(
                 actorId,
                 npcName,
@@ -213,6 +221,7 @@ public final class CapabilityDispatcher {
                 text,
                 params.has("tone") ? params.get("tone").getAsString() : "neutral",
                 !params.has("allowFreeText") || params.get("allowFreeText").getAsBoolean(),
+                shopId,
                 choices
         );
         if (canSend(p, Payloads.OpenDialoguePayload.TYPE)) {
@@ -428,6 +437,19 @@ public final class CapabilityDispatcher {
         if (canSend(p, Payloads.SyncObjectivesPayload.TYPE)) {
             PacketDistributor.sendToPlayer(p, new Payloads.SyncObjectivesPayload(hudJson));
         }
+    }
+
+    private CapabilityHandler.CommandResult itemGrant(JsonObject params) {
+        ServerPlayer p = findPlayer(params.get("playerId").getAsString());
+        if (p == null) return CapabilityHandler.CommandResult.failure("Player offline");
+        String itemId = params.get("itemId").getAsString();
+        int count = params.has("count") ? Math.clamp(params.get("count").getAsInt(), 1, 64) : 1;
+        ResourceLocation rl = ResourceLocation.tryParse(itemId);
+        if (rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) {
+            return CapabilityHandler.CommandResult.failure("Unknown item: " + itemId);
+        }
+        p.getInventory().add(new ItemStack(BuiltInRegistries.ITEM.get(rl), count));
+        return CapabilityHandler.CommandResult.success(new JsonObject());
     }
 
 }

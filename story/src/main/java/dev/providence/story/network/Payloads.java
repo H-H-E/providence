@@ -31,6 +31,7 @@ public final class Payloads {
             String text,
             String tone,
             boolean allowFreeText,
+            String shopId,
             List<ChoiceEntry> choices
     ) implements CustomPacketPayload {
         public static final Type<OpenDialoguePayload> TYPE =
@@ -46,6 +47,7 @@ public final class Payloads {
                     buf.writeUtf(p.text(), 1024);
                     buf.writeUtf(p.tone(), 40);
                     buf.writeBoolean(p.allowFreeText());
+                    buf.writeUtf(p.shopId() == null ? "" : p.shopId(), 64);
                     buf.writeVarInt(p.choices().size());
                     for (ChoiceEntry c : p.choices()) ChoiceEntry.CODEC.encode(buf, c);
                 },
@@ -58,10 +60,11 @@ public final class Payloads {
                     String text = buf.readUtf(1024);
                     String tone = buf.readUtf(40);
                     boolean allowFreeText = buf.readBoolean();
+                    String shopId = buf.readUtf(64);
                     int n = Math.min(8, buf.readVarInt());
                     List<ChoiceEntry> choices = new ArrayList<>(n);
                     for (int i = 0; i < n; i++) choices.add(ChoiceEntry.CODEC.decode(buf));
-                    return new OpenDialoguePayload(actorId, npcName, npcRole, skinPreset, badgeColor, text, tone, allowFreeText, choices);
+                    return new OpenDialoguePayload(actorId, npcName, npcRole, skinPreset, badgeColor, text, tone, allowFreeText, shopId, choices);
                 }
         );
 
@@ -146,6 +149,50 @@ public final class Payloads {
         public static final StreamCodec<RegistryFriendlyByteBuf, RequestJournalPayload> CODEC = StreamCodec.of(
                 (buf, p) -> buf.writeBoolean(p.openUi()),
                 buf -> new RequestJournalPayload(buf.readBoolean())
+        );
+
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public record OpenShopPayload(String shopJson) implements CustomPacketPayload {
+        public static final Type<OpenShopPayload> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath("providence_story", "open_shop"));
+
+        public static final StreamCodec<RegistryFriendlyByteBuf, OpenShopPayload> CODEC = StreamCodec.of(
+                (buf, p) -> buf.writeUtf(p.shopJson(), 32767),
+                buf -> new OpenShopPayload(buf.readUtf(32767))
+        );
+
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public record RequestShopPayload(String shopId, String actorId) implements CustomPacketPayload {
+        public static final Type<RequestShopPayload> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath("providence_story", "request_shop"));
+
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestShopPayload> CODEC = StreamCodec.of(
+                (buf, p) -> {
+                    buf.writeUtf(p.shopId() == null ? "" : p.shopId(), 64);
+                    buf.writeUtf(p.actorId() == null ? "" : p.actorId(), 64);
+                },
+                buf -> new RequestShopPayload(buf.readUtf(64), buf.readUtf(64))
+        );
+
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public record ShopTransactionPayload(String shopId, String offerId, String action, int quantity) implements CustomPacketPayload {
+        public static final Type<ShopTransactionPayload> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath("providence_story", "shop_transaction"));
+
+        public static final StreamCodec<RegistryFriendlyByteBuf, ShopTransactionPayload> CODEC = StreamCodec.of(
+                (buf, p) -> {
+                    buf.writeUtf(p.shopId(), 64);
+                    buf.writeUtf(p.offerId(), 64);
+                    buf.writeUtf(p.action(), 16);
+                    buf.writeVarInt(p.quantity());
+                },
+                buf -> new ShopTransactionPayload(buf.readUtf(64), buf.readUtf(64), buf.readUtf(16), buf.readVarInt())
         );
 
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }

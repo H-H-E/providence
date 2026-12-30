@@ -41,6 +41,8 @@ public class StoryNpcEntity extends PathfinderMob {
     private static final EntityDataAccessor<String> DATA_BADGE_COLOR = SynchedEntityData.defineId(StoryNpcEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> DATA_MOVEMENT_MODE = SynchedEntityData.defineId(StoryNpcEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> DATA_TALKING_TO = SynchedEntityData.defineId(StoryNpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_SHOP_ID = SynchedEntityData.defineId(StoryNpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_SHOP_MODE = SynchedEntityData.defineId(StoryNpcEntity.class, EntityDataSerializers.STRING);
 
     private BlockPos homePos = BlockPos.ZERO;
     private int homeRadius = 12;
@@ -73,6 +75,8 @@ public class StoryNpcEntity extends PathfinderMob {
         builder.define(DATA_BADGE_COLOR, "#60a5fa");
         builder.define(DATA_MOVEMENT_MODE, "anchored");
         builder.define(DATA_TALKING_TO, "");
+        builder.define(DATA_SHOP_ID, "");
+        builder.define(DATA_SHOP_MODE, "dialogue_and_shop");
     }
 
     @Override
@@ -90,10 +94,17 @@ public class StoryNpcEntity extends PathfinderMob {
     public String badgeColor() { return entityData.get(DATA_BADGE_COLOR); }
     public String movementMode() { return entityData.get(DATA_MOVEMENT_MODE); }
     public String talkingTo() { return entityData.get(DATA_TALKING_TO); }
+    public String shopId() { return entityData.get(DATA_SHOP_ID); }
+    public String shopMode() { return entityData.get(DATA_SHOP_MODE); }
     public String zoneId() { return zoneId; }
     public double overhearRadius() { return overhearRadius; }
     public BlockPos homePos() { return homePos; }
     public int homeRadius() { return homeRadius; }
+
+    public void setShop(String shopId, String shopMode) {
+        entityData.set(DATA_SHOP_ID, shopId == null ? "" : shopId);
+        entityData.set(DATA_SHOP_MODE, (shopMode == null || shopMode.isBlank()) ? "dialogue_and_shop" : shopMode);
+    }
 
     public void setPatrolWaypoints(List<int[]> waypoints) {
         this.patrolWaypoints = waypoints == null ? new ArrayList<>() : new ArrayList<>(waypoints);
@@ -144,7 +155,11 @@ public class StoryNpcEntity extends PathfinderMob {
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (hand != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
         if (!level().isClientSide && player instanceof ServerPlayer sp) {
-            Providence.handleNpcInteract(sp, this);
+            if (!shopId().isEmpty() && "direct".equals(shopMode())) {
+                Providence.handleNpcShopOpen(sp, this);
+            } else {
+                Providence.handleNpcInteract(sp, this);
+            }
         }
         return InteractionResult.sidedSuccess(level().isClientSide);
     }
@@ -181,6 +196,8 @@ public class StoryNpcEntity extends PathfinderMob {
         tag.putInt("HomeRadius", homeRadius);
         tag.putDouble("OverhearRadius", overhearRadius);
         tag.putBoolean("ProtectedNpc", protectedNpc);
+        tag.putString("ShopId", shopId());
+        tag.putString("ShopMode", shopMode());
     }
 
     @Override
@@ -199,6 +216,7 @@ public class StoryNpcEntity extends PathfinderMob {
                 tag.contains("OverhearRadius") ? tag.getDouble("OverhearRadius") : 10.0,
                 !tag.contains("ProtectedNpc") || tag.getBoolean("ProtectedNpc")
         );
+        setShop(tag.getString("ShopId"), tag.getString("ShopMode"));
     }
 
     /** Deterministic zone AI: anchored stays on mark, patrol walks cardinal waypoints, wandering roams zone. */
