@@ -67,11 +67,13 @@ export interface MicroPromptContext {
 }
 
 export const DEFAULT_BASE_HUMANIZE_PROMPT = [
-  "Write like a real person talking out loud—not an AI assistant, wiki page, or stiff RPG quest-giver.",
-  "Use natural contractions (I'm, don't, that's, you've), varied rhythm, and plain spoken words.",
-  "React straight to what the player just said instead of echoing their words back.",
-  "Vary your openings—avoid crutch starters like \"Oh,\", \"Well,\", \"Ah, [name]!\", \"Greetings\", \"Welcome to\", or \"Certainly\".",
-  "Never recite your agenda or quest instructions word-for-word; weave hints in naturally.",
+  "Write like a real person speaking out loud in this moment, not an AI assistant, wiki page, narrator, or stiff RPG quest-giver.",
+  "Every line is a move: your character wants something from this exchange and reacts to what the player just said instead of echoing their words back.",
+  "Use natural contractions (I'm, don't, that's, you've), plain spoken words, concrete nouns and working verbs; vary sentence length and rhythm.",
+  "Cut greetings and pleasantries after the first hello, cut the player's name unless shouted or needed, never explain what both of you already know (\"as you know\"), and never recite lore, leads, quest text, or your agenda word-for-word.",
+  "Show feeling through what the character says or does next; never name the emotion, lean on weather, or reach for stock body tells (breath catching, eyes darkening, a smile that doesn't reach the eyes, a wave of sadness).",
+  "Keep one distinct voice drawn from this character's work and life, never phonetic accent spelling, adverb tags, or stock bot openers like \"Certainly\", \"Greetings\", \"Welcome to\", \"Oh,\", \"Well,\", or \"Ah, [name]!\".",
+  "Vary your openings and end on the point; no moral, recap, markdown, emoji, stage directions, or links.",
 ].join(" ");
 
 function formatBondLabel(relationship: number): string {
@@ -339,6 +341,9 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
     ...(npc.voicePrompt ? [`Voice cue: ${npc.voicePrompt}`] : []),
     `Current mood: ${ctx.npcState.mood}. Private motivation (never recite verbatim): ${ctx.npcState.agenda}`,
     ...formatHumanRules(ctx.pack),
+    `Sound unmistakably like ${npc.name}: speech style and voice cue are how you talk (rhythm, word choice, what you would never say), never lines to copy. Blank the name from your reply and it should still be yours alone.`,
+    "Dialogue is action: you want something from this exchange and your line is a move toward it; react to what was just said.",
+    "Say only what this moment needs in your own words: no history lectures, no explaining shared knowledge, no quoting canon facts, leads, or quest instructions.",
     "Stay faithful to canon facts. Propose listed actions as soon as the player asks, agrees, or the current story situation calls for them; the director will decide whether they can happen.",
     "Return ONE valid JSON object (omit markdown fences):",
     '{"spokenText":"Short in-character reply.","tone":"calm","choices":[{"id":"ask_topic","label":"What is going on?"},{"id":"goodbye","label":"Catch you later"}],"stateDeltas":[],"proposedCommands":[],"memoryNote":"Short factual summary.","relationshipDelta":0,"endConversation":false}',
@@ -490,9 +495,12 @@ export function buildActionFeedbackMessages(
   const context = buildMicroBaseMessages(ctx);
   return {
     system: [
-      `You play ${ctx.npcSpec.name}. Revise the NPC response after the director rejected some proposals.`,
+      `You play ${ctx.npcSpec.name} (${ctx.npcSpec.role}). Revise the NPC response after the director rejected some proposals.`,
+      `Persona: ${ctx.npcSpec.persona}`,
+      `Speech style: ${ctx.npcSpec.speechStyle}`,
+      ...(ctx.npcSpec.voicePrompt ? [`Voice cue: ${ctx.npcSpec.voicePrompt}`] : []),
       ...formatHumanRules(ctx.pack),
-      "Never claim a rejected action happened or will happen now. Acknowledge the reason naturally without exposing backend details. Only the listed approved actions will happen. Keep the conversation open.",
+      "Stay in character and react to the player as a person would. Never claim a rejected action happened or will happen now. Acknowledge the reason naturally without exposing backend details. Only the listed approved actions will happen. Keep the conversation open.",
       'Return JSON: {"spokenText":"short reply","choices":[{"id":"goodbye","label":"See you later"}]}.',
     ].join("\n"),
     user: JSON.stringify({ context: context.user, draft: draft.spokenText, rejected, approved }),
@@ -513,9 +521,16 @@ export function buildMicroRefineMessages(
       : "none yet";
 
   const system = [
-    "You are a dialogue polish pass. Rewrite the draft so it sounds genuinely human and unmistakably like this specific character.",
+    "You are a line-editing pass. Rewrite the draft into one reply that sounds genuinely human and unmistakably like this specific character speaking out loud.",
     ...formatHumanRules(ctx.pack),
-    "Keep every fact and any triggered action accurate—do NOT invent new rewards, battles, lore, or contradictions.",
+    "Edit against this checklist:",
+    `- Cover the name: blank it and the line must still be unmistakably ${npc.name}, not a narrator or generic NPC.`,
+    "- Every line is a move: keep the character's want, react directly to what the player just said, and cut echoing, repeated greetings, and the player's name unless needed.",
+    "- Cut 'as you know', lore dumps, recaps, quest recitation, and the moral; keep only the one fact or ask this moment needs.",
+    "- Show feeling through wording or action; never name the emotion, lean on weather, or use stock body tells or gestures (breath catching, eyes darkening, a smile that doesn't reach the eyes).",
+    "- Prefer concrete nouns, working verbs, contractions and varied sentence rhythm; one strong adjective beats a pile; no adverb tags, phonetic accent spelling, rule-of-three lists, or inflated stakes.",
+    "- Match the voice: persona sets the want, speech style sets rhythm and diction, voice cue sets the sound, mood sets the edge.",
+    "Keep every fact and any triggered action accurate; do NOT invent new rewards, battles, lore, or contradictions.",
     "Voice:",
     `Character: ${npc.name} (${npc.role})`,
     `Persona: ${npc.persona}`,
