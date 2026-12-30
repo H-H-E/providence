@@ -47,6 +47,14 @@ neoForge {
 dependencies {
     // Shared with the root project's pinned integration-test dependencies.
     compileOnly files('../run-tests/combined/mods/cobblemon-1.8.4.jar')
+    // Optional mod bridges: compile-only so Providence loads without these mods installed.
+    compileOnly 'maven.modrinth:waystones:21.1.48+neoforge-1.21.1'
+    compileOnly 'maven.modrinth:balm:21.0.68+neoforge-1.21.1'
+    compileOnly 'maven.modrinth:irons-spells-n-spellbooks:1.21.1-3.16.5'
+    compileOnly 'maven.modrinth:ars-nouveau:5.14.0'
+    compileOnly 'maven.modrinth:mekanism:10.7.20.86'
+    compileOnly 'maven.modrinth:ae2:19.2.20'
+    compileOnly 'maven.modrinth:kubejs:2101.7.2-build.381'
     compileOnly fileTree('build/kotlin') { include '*.jar' }
     // Dev-only in-game MCP bridge for client/server validation (never bundled in the release jar).
     localRuntime 'maven.modrinth:mcpfabric:1.2.0+1.21.1-neoforge'

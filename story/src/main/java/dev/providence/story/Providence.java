@@ -8,7 +8,14 @@ import dev.providence.story.bridge.CapabilityHandler;
 import dev.providence.story.bridge.GseClient;
 import dev.providence.story.bridge.MapSettingsManager;
 import dev.providence.story.bridge.ZoneManager;
+import dev.providence.story.compat.ae2.Ae2Hook;
+import dev.providence.story.compat.ars.ArsHook;
 import dev.providence.story.compat.cobblemon.CobblemonHook;
+import dev.providence.story.compat.fe.FeHook;
+import dev.providence.story.compat.irons.IronsHook;
+import dev.providence.story.compat.kubejs.KubeJsHook;
+import dev.providence.story.compat.mek.MekHook;
+import dev.providence.story.compat.waystones.WaystonesHook;
 import dev.providence.story.econ.EconomyService;
 import dev.providence.story.network.Payloads;
 import dev.providence.story.npc.NpcManager;
@@ -101,12 +108,22 @@ public final class Providence {
             dispatcher.addExtension(economy);
             dispatcher.addExtension(shops);
 
-            Optional<CapabilityHandler> cobble = CobblemonHook.tryInit(server, client, zones, npcs, mapSettings);
-            cobble.ifPresent(handler -> {
+            addOptionalBridge(CobblemonHook.tryInit(server, client, zones, npcs, mapSettings));
+            addOptionalBridge(WaystonesHook.tryInit(server, client, zones));
+            addOptionalBridge(IronsHook.tryInit(server, client, zones));
+            addOptionalBridge(FeHook.tryInit(server, client, zones));
+            addOptionalBridge(MekHook.tryInit(server, client, zones));
+            addOptionalBridge(ArsHook.tryInit(server, client, zones));
+            addOptionalBridge(Ae2Hook.tryInit(server, client, zones));
+            addOptionalBridge(KubeJsHook.tryInit(server, client, zones));
+            mapSettings.loadFromDisk();
+        }
+
+        private void addOptionalBridge(Optional<CapabilityHandler> bridge) {
+            bridge.ifPresent(handler -> {
                 dispatcher.addExtension(handler);
                 if (handler instanceof AutoCloseable ac) closeables.add(ac);
             });
-            mapSettings.loadFromDisk();
         }
 
         private JsonObject buildHello() {
