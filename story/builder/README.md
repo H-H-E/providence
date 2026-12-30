@@ -158,7 +158,7 @@ instance's mod jars, and operator dumps (AMI item dump, recipe/KubeJS exports). 
 are flagged for explicit anchors rather than guessed. Findings and proposed numeric diffs carry
 stable IDs.
 
-`balance.apply --ids prop_a,prop_b` (or all proposals when `ids` is omitted) validates and
+`balance.apply --ids '["prop_a","prop_b"]'` (or all proposals when `ids` is omitted) validates and
 proposes a change set; it never writes directly.
 
 ### Dev environment (PrismLauncher, explicit & dev-only)
