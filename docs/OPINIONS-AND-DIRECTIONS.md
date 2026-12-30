@@ -63,6 +63,9 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | codecraft3r | Decision | Builder mutations are two-step hash-checked change sets (propose with diff → explicit apply); the full balance pass reports findings + stable-ID proposed numeric diffs, reading authored project data, dev-instance mod jars and operator exports, and applies only on explicit confirmation. [Builder plan](../story/docs/BUILDER-PLAN.md) |
 | 2026-12-29 | codecraft3r | Direction | Document the builder further under `docs/builder/`: `docs/builder/usage.md` is the getting-started guide linked from the README, with room for deeper pages beside it. [Getting started](builder/usage.md) |
 | 2026-12-29 | codecraft3r | Request | After updating builder tools for new capabilities, keep the locally installed builder copy identical to the upstream tools. |
+| 2026-12-29 | codecraft3r | Decision | Implement R5–R7 from the Pokémon SMP capability request: server-scope shared state, real `progressionMode`/per-player branch progress, and authored deterministic decision prompts. |
+| 2026-12-29 | codecraft3r | Decision | Allow deterministic NPC action rules (`bounds.npcActions`) driven by state predicates (including server-scope facts), without a model call. |
+| 2026-12-29 | codecraft3r | Decision | Provide reusable server-side player inventory add/remove helpers plus `core:item_remove` alongside `core:item_grant`. |
 
 ## History
 

@@ -127,6 +127,16 @@ dialogue intent, and `cobblemon:faint_party_member` knocks out a selected party 
 `shop:set_discount` (`playerId`) and roster-slot `aspects`/`heldItem` are reflected in
 `capabilities.show` and the schema resource.
 
+Server state, per-player progress and deterministic decisions (R5–R7): `bounds.statePolicy.declared`
+and state deltas/bindings/predicates accept `scope: server` (shared across cases, persisted);
+`manifest.progressionMode` controls case joining (`shared`/`hybrid` join open cases,
+`per_player` creates a private case); outcomes accept `perPlayer: true`; plot nodes accept
+`choicePrompt`, `mustChoose` and authored deterministic `choices`, surfaced through
+`core:prompt_choice` without an LLM turn; `bounds.npcActions` rules fire deterministic pack
+actions from state predicates (including server-scope facts). Core item helpers expose
+`core:item_grant` and `core:item_remove`. Schema resource `providence-builder://schema/story-pack`
+includes all new fields and the capability catalog includes the new policies.
+
 ### Multi-player NPC scenes
 
 Only some NPCs need to serve several players at once. Set `conversationMode: parallel` on

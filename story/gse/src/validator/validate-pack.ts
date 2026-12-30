@@ -709,6 +709,50 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
     }
   }
 
+  // Validate deterministic NPC action rules (pack-authored, evaluated on state changes).
+  const npcActionIds = new Set<string>();
+  for (const [index, rule] of pack.bounds.npcActions.entries()) {
+    const location = `bounds.npcActions.${rule.id ?? index}`;
+    if (rule.id) {
+      if (npcActionIds.has(rule.id)) {
+        errors.push({
+          severity: "error",
+          code: "DUPLICATE_NPC_ACTION",
+          location,
+          message: `Duplicate npcActions id '${rule.id}'.`,
+        });
+      }
+      npcActionIds.add(rule.id);
+    }
+    for (const action of rule.actions) {
+      if (!isCapabilityAllowed(action.capability, allowlist, denylist)) {
+        errors.push({
+          severity: "error",
+          code: "DISALLOWED_CAPABILITY",
+          location: `${location}.actions`,
+          message: `NPC action capability '${action.capability}' is not allowed by bounds.capabilities.`,
+        });
+      }
+      const policy = getCapabilityPolicy(action.capability);
+      if (!policy) {
+        errors.push({
+          severity: "error",
+          code: "UNKNOWN_CAPABILITY",
+          location: `${location}.actions`,
+          message: `NPC action capability '${action.capability}' is not defined in the capability policy catalogue.`,
+        });
+      } else if (!emitterAllowed(policy, "pack")) {
+        errors.push({
+          severity: "error",
+          code: "CAPABILITY_EMITTER_DISALLOWED",
+          location: `${location}.actions`,
+          message: `NPC action capability '${action.capability}' is not allowed for the pack emitter.`,
+        });
+      }
+      validateNpcEngageAction(action, castIds, `${location}.actions`, errors);
+    }
+  }
+
   const entryId = pack.manifest.entryNodeId;
   if (!nodeMap.has(entryId)) {
     errors.push({
@@ -860,6 +904,69 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
       }
     }
 
+    const choiceIds = new Set<string>();
+    for (const choice of node.choices) {
+      const loc = `plot.${node.id}.choices.${choice.id}`;
+      if (choiceIds.has(choice.id)) {
+        errors.push({
+          severity: "error",
+          code: "DUPLICATE_CHOICE",
+          location: loc,
+          message: `Duplicate choice id '${choice.id}' on node '${node.id}'.`,
+        });
+      }
+      choiceIds.add(choice.id);
+      for (const nextId of choice.nextNodeIds) {
+        hasOutgoing = true;
+        if (!nodeMap.has(nextId)) {
+          errors.push({
+            severity: "error",
+            code: "UNKNOWN_NEXT_NODE",
+            location: loc,
+            message: `Choice '${choice.id}' points to unknown node '${nextId}'.`,
+          });
+        }
+      }
+      for (const delta of choice.stateDeltas) {
+        checkStateDelta(delta, pack, loc, errors);
+      }
+      for (const action of choice.actions) {
+        if (!isCapabilityAllowed(action.capability, allowlist, denylist)) {
+          errors.push({
+            severity: "error",
+            code: "DISALLOWED_CAPABILITY",
+            location: `${loc}.actions`,
+            message: `Choice action capability '${action.capability}' is not allowed by bounds.capabilities.`,
+          });
+        }
+        const policy = getCapabilityPolicy(action.capability);
+        if (!policy) {
+          errors.push({
+            severity: "error",
+            code: "UNKNOWN_CAPABILITY",
+            location: `${loc}.actions`,
+            message: `Choice action capability '${action.capability}' is not defined in the capability policy catalogue.`,
+          });
+        } else if (!emitterAllowed(policy, "pack")) {
+          errors.push({
+            severity: "error",
+            code: "CAPABILITY_EMITTER_DISALLOWED",
+            location: `${loc}.actions`,
+            message: `Choice action capability '${action.capability}' is not allowed for the pack emitter.`,
+          });
+        }
+        validateNpcEngageAction(action, castIds, `${loc}.actions`, errors);
+      }
+    }
+    if (node.mustChoose && node.choices.length === 0) {
+      errors.push({
+        severity: "error",
+        code: "CHOICES_MISSING",
+        location: `plot.${node.id}`,
+        message: `Node '${node.id}' sets mustChoose but defines no choices.`,
+      });
+    }
+
     if (!node.isEnding && (node.outcomes.length === 0 || !hasOutgoing)) {
       errors.push({
         severity: "error",
@@ -882,6 +989,14 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
     const node = nodeMap.get(id)!;
     for (const o of node.outcomes) {
       for (const nextId of o.nextNodeIds) {
+        if (nodeMap.has(nextId) && !reachable.has(nextId)) {
+          reachable.add(nextId);
+          queue.push(nextId);
+        }
+      }
+    }
+    for (const choice of node.choices) {
+      for (const nextId of choice.nextNodeIds) {
         if (nodeMap.has(nextId) && !reachable.has(nextId)) {
           reachable.add(nextId);
           queue.push(nextId);
@@ -918,24 +1033,26 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
     color.set(id, 1);
     const node = nodeMap.get(id);
     if (node) {
-      for (const o of node.outcomes) {
-        for (const nextId of o.nextNodeIds) {
-          if (!nodeMap.has(nextId)) continue;
-          if (nextId === id && node.allowRetryCycle) continue;
-          const nextColor = color.get(nextId) ?? 0;
-          if (nextColor === 1) {
-            const cycleNode = nodeMap.get(nextId);
-            if (!cycleNode?.allowRetryCycle) {
-              errors.push({
-                severity: "error",
-                code: "PLOT_CYCLE",
-                location: `plot.${id}`,
-                message: `Cycle detected in plot DAG: ${[...stack, id, nextId].join(" -> ")}. Mark retry nodes with allowRetryCycle: true.`,
-              });
-            }
-          } else if (nextColor === 0) {
-            dfs(nextId, [...stack, id]);
+      const edges: string[] = [
+        ...node.outcomes.flatMap((o) => o.nextNodeIds),
+        ...node.choices.flatMap((choice) => choice.nextNodeIds),
+      ];
+      for (const nextId of edges) {
+        if (!nodeMap.has(nextId)) continue;
+        if (nextId === id && node.allowRetryCycle) continue;
+        const nextColor = color.get(nextId) ?? 0;
+        if (nextColor === 1) {
+          const cycleNode = nodeMap.get(nextId);
+          if (!cycleNode?.allowRetryCycle) {
+            errors.push({
+              severity: "error",
+              code: "PLOT_CYCLE",
+              location: `plot.${id}`,
+              message: `Cycle detected in plot DAG: ${[...stack, id, nextId].join(" -> ")}. Mark retry nodes with allowRetryCycle: true.`,
+            });
           }
+        } else if (nextColor === 0) {
+          dfs(nextId, [...stack, id]);
         }
       }
     }
@@ -948,6 +1065,12 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
   for (const n of pack.plot.nodes) {
     for (const o of n.outcomes) {
       for (const nextId of o.nextNodeIds) {
+        if (!reversePaths.has(nextId)) reversePaths.set(nextId, new Set());
+        reversePaths.get(nextId)!.add(n.id);
+      }
+    }
+    for (const choice of n.choices) {
+      for (const nextId of choice.nextNodeIds) {
         if (!reversePaths.has(nextId)) reversePaths.set(nextId, new Set());
         reversePaths.get(nextId)!.add(n.id);
       }

@@ -97,6 +97,16 @@ describe("builder capability policy catalog", () => {
     expect(faint.class).toBe("state");
     expect(faint.emitters).toEqual(["pack", "engine"]);
 
+    const promptChoice = catalog.find((entry) => entry.id === "core:prompt_choice")!;
+    expect(promptChoice.class).toBe("conversation");
+    expect(promptChoice.emitters).toEqual(["engine", "pack"]);
+    expect(promptChoice.params).not.toBeNull();
+
+    const itemRemove = catalog.find((entry) => entry.id === "core:item_remove")!;
+    expect(itemRemove.class).toBe("state");
+    expect(itemRemove.emitters).toEqual(["engine", "pack"]);
+    expect(itemRemove.emitters).not.toContain("micro");
+
     const battle = catalog.find((entry) => entry.id === "cobblemon:start_trainer_battle")!;
     expect(battle.setup).toEqual(["cast.trainerProfile"]);
     expect(battle.approval.micro).toBe("director");
@@ -117,6 +127,86 @@ describe("builder capability policy catalog", () => {
     expect(capabilityEmitterAllowed("econ:get_balance", "micro")).toBe(false);
     expect(capabilityEmitterAllowed("econ:get_balance", "engine")).toBe(true);
     expect(capabilityEmitterAllowed("does:not_exist", "engine")).toBe(false);
+  });
+
+  it("parses R5–R7 authoring fields and deterministic NPC actions", () => {
+    const base = structuredClone(loadStoryPack(lanternwickDir));
+    const entryId = base.manifest.entryNodeId;
+    const pack = StoryPackSchema.parse({
+      ...base,
+      manifest: { ...base.manifest, progressionMode: "per_player" },
+      bounds: {
+        ...base.bounds,
+        statePolicy: {
+          ...base.bounds.statePolicy,
+          declared: {
+            ...base.bounds.statePolicy.declared,
+            season_bell: { scope: "server", type: "boolean", default: false },
+          },
+        },
+        events: [
+          {
+            on: "player.enter_zone",
+            match: { zoneId: "harbor" },
+            set: { scope: "server", key: "season_bell", value: true },
+            once: true,
+          },
+        ],
+        npcActions: [
+          {
+            id: "announce",
+            when: { fact: { scope: "server", key: "season_bell", op: "eq", value: true } },
+            actions: [
+              {
+                capability: "core:objective_notify",
+                params: { title: "Bell", description: "The bell rang." },
+                target: "actor",
+              },
+            ],
+            perPlayer: true,
+            once: true,
+          },
+        ],
+      },
+      plot: {
+        nodes: [
+          ...base.plot.nodes,
+          {
+            id: "r7_decision",
+            act: 1,
+            title: "Decision",
+            summary: "Pick a road.",
+            choicePrompt: "Pick a road.",
+            mustChoose: true,
+            choices: [
+              {
+                id: "a",
+                label: "Road A",
+                stateDeltas: [{ scope: "player", key: "road", op: "set", value: "a" }],
+              },
+            ],
+            outcomes: [
+              {
+                id: "go",
+                label: "Go",
+                condition: { nodeCompleted: { id: "r7_decision", scope: "player" } },
+                perPlayer: true,
+                nextNodeIds: [entryId],
+                summaryTemplate: "Went.",
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(pack.manifest.progressionMode).toBe("per_player");
+    expect(pack.bounds.statePolicy.declared.season_bell.scope).toBe("server");
+    expect(pack.bounds.events[0]!.set?.scope).toBe("server");
+    expect(pack.bounds.npcActions[0]!.perPlayer).toBe(true);
+    const decision = pack.plot.nodes.find((n) => n.id === "r7_decision")!;
+    expect(decision.choices[0]!.id).toBe("a");
+    expect(decision.mustChoose).toBe(true);
+    expect(decision.outcomes[0]!.perPlayer).toBe(true);
   });
 
   it("reports approval rules in the catalog summary", () => {

@@ -103,6 +103,23 @@ export interface CaseNpcZoneRow {
   updatedAt: number;
 }
 
+export interface PlayerProgressRow {
+  caseId: string;
+  playerId: string;
+  activeNodeIds: string[];
+  completedNodeIds: string[];
+  nodeEnteredAt: Record<string, number>;
+  updatedAt: number;
+}
+
+export interface PlayerNodeChoiceRow {
+  caseId: string;
+  playerId: string;
+  nodeId: string;
+  choiceId: string;
+  chosenAt: number;
+}
+
 export interface NpcMemoryRow {
   id: number;
   npcId: string;
@@ -393,6 +410,25 @@ export class GseDatabase {
         zone_id TEXT NOT NULL,
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (case_id, actor_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS case_player_progress_v1 (
+        case_id TEXT NOT NULL,
+        player_id TEXT NOT NULL,
+        active_nodes_json TEXT NOT NULL DEFAULT '[]',
+        completed_nodes_json TEXT NOT NULL DEFAULT '[]',
+        node_entered_at_json TEXT NOT NULL DEFAULT '{}',
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (case_id, player_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS player_node_choices_v1 (
+        case_id TEXT NOT NULL,
+        player_id TEXT NOT NULL,
+        node_id TEXT NOT NULL,
+        choice_id TEXT NOT NULL,
+        chosen_at INTEGER NOT NULL,
+        PRIMARY KEY (case_id, player_id, node_id)
       );
 
       CREATE TABLE IF NOT EXISTS dialogue_cache_v1 (
@@ -734,6 +770,88 @@ export class GseDatabase {
       actorId: String(r.actor_id),
       zoneId: String(r.zone_id),
       updatedAt: Number(r.updated_at),
+    }));
+  }
+
+  // --- Per-player case progress (R6) and author-chosen node decisions (R7) ---
+  private rowToPlayerProgress(row: Record<string, unknown>): PlayerProgressRow {
+    return {
+      caseId: String(row.case_id),
+      playerId: String(row.player_id),
+      activeNodeIds: JSON.parse(String(row.active_nodes_json ?? "[]")),
+      completedNodeIds: JSON.parse(String(row.completed_nodes_json ?? "[]")),
+      nodeEnteredAt: JSON.parse(String(row.node_entered_at_json ?? "{}")),
+      updatedAt: Number(row.updated_at),
+    };
+  }
+
+  getPlayerProgress(caseId: string, playerId: string): PlayerProgressRow | null {
+    const row = this.db.prepare(
+      "SELECT * FROM case_player_progress_v1 WHERE case_id = ? AND player_id = ?",
+    ).get(caseId, playerId) as Record<string, unknown> | undefined;
+    return row ? this.rowToPlayerProgress(row) : null;
+  }
+
+  upsertPlayerProgress(progress: PlayerProgressRow): void {
+    this.db.prepare(`
+      INSERT INTO case_player_progress_v1 (case_id, player_id, active_nodes_json, completed_nodes_json, node_entered_at_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(case_id, player_id) DO UPDATE SET
+        active_nodes_json = excluded.active_nodes_json,
+        completed_nodes_json = excluded.completed_nodes_json,
+        node_entered_at_json = excluded.node_entered_at_json,
+        updated_at = excluded.updated_at
+    `).run(
+      progress.caseId,
+      progress.playerId,
+      JSON.stringify(progress.activeNodeIds),
+      JSON.stringify(progress.completedNodeIds),
+      JSON.stringify(progress.nodeEnteredAt),
+      progress.updatedAt,
+    );
+  }
+
+  listPlayerProgress(caseId: string): PlayerProgressRow[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM case_player_progress_v1 WHERE case_id = ? ORDER BY player_id",
+    ).all(caseId) as Array<Record<string, unknown>>;
+    return rows.map((row) => this.rowToPlayerProgress(row));
+  }
+
+  getPlayerNodeChoice(caseId: string, playerId: string, nodeId: string): PlayerNodeChoiceRow | null {
+    const row = this.db.prepare(
+      "SELECT * FROM player_node_choices_v1 WHERE case_id = ? AND player_id = ? AND node_id = ?",
+    ).get(caseId, playerId, nodeId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      caseId: String(row.case_id),
+      playerId: String(row.player_id),
+      nodeId: String(row.node_id),
+      choiceId: String(row.choice_id),
+      chosenAt: Number(row.chosen_at),
+    };
+  }
+
+  setPlayerNodeChoice(caseId: string, playerId: string, nodeId: string, choiceId: string, at = Date.now()): void {
+    this.db.prepare(`
+      INSERT INTO player_node_choices_v1 (case_id, player_id, node_id, choice_id, chosen_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(case_id, player_id, node_id) DO UPDATE SET
+        choice_id = excluded.choice_id,
+        chosen_at = excluded.chosen_at
+    `).run(caseId, playerId, nodeId, choiceId, at);
+  }
+
+  listPlayerNodeChoices(caseId: string): PlayerNodeChoiceRow[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM player_node_choices_v1 WHERE case_id = ? ORDER BY player_id, node_id",
+    ).all(caseId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      caseId: String(r.case_id),
+      playerId: String(r.player_id),
+      nodeId: String(r.node_id),
+      choiceId: String(r.choice_id),
+      chosenAt: Number(r.chosen_at),
     }));
   }
 

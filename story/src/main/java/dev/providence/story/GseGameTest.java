@@ -42,7 +42,8 @@ public final class GseGameTest {
     private static final List<String> REQUIRED_CORE_CAPS = List.of(
             "core:npc_spawn", "core:dialogue_open", "core:overhear_notify", "core:journal_sync",
             "core:waypoint_set", "core:waypoint_clear",
-            "core:map_apply_settings", "core:item_grant",
+            "core:map_apply_settings", "core:item_grant", "core:item_remove",
+            "core:prompt_choice",
             "econ:get_balance", "econ:grant_currency", "econ:charge_currency",
             "shop:sync_catalog", "shop:open_shop", "shop:set_discount"
     );

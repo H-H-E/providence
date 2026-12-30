@@ -37,7 +37,7 @@ export const CanonFactSchema = z.object({
 });
 
 export const DeclaredVarSchema = z.object({
-  scope: z.enum(["world", "player"]).default("world"),
+  scope: z.enum(["world", "player", "server"]).default("world"),
   type: z.enum(["boolean", "number", "string", "enum"]),
   default: z.union([z.boolean(), z.number(), z.string()]),
   min: z.number().optional(),
@@ -63,7 +63,7 @@ export const EventBindingMatchValueSchema = z.union([
 export type EventBindingMatchValue = z.infer<typeof EventBindingMatchValueSchema>;
 
 export const EventBindingSetSchema = z.object({
-  scope: z.enum(["world", "player"]),
+  scope: z.enum(["world", "player", "server"]),
   key: z.string().min(1),
   /** Optional for boolean flags (defaults to true); may be `$payload.<path>`. */
   value: z.union([z.boolean(), z.number(), z.string()]).optional(),
@@ -71,7 +71,7 @@ export const EventBindingSetSchema = z.object({
 export type EventBindingSet = z.infer<typeof EventBindingSetSchema>;
 
 export const EventBindingIncrementSchema = z.object({
-  scope: z.enum(["world", "player"]),
+  scope: z.enum(["world", "player", "server"]),
   key: z.string().min(1),
   by: z.number().finite().optional(),
 });
@@ -88,6 +88,32 @@ export const EventBindingSchema = z.object({
   chronicle: z.string().min(1).optional(),
 });
 export type EventBinding = z.infer<typeof EventBindingSchema>;
+
+/**
+ * Deterministic NPC action rule: evaluated against predicates (including R5
+ * server-scope facts) whenever state changes, without any model call.
+ */
+export interface NpcActionRule {
+  id?: string;
+  when: Predicate;
+  actions: ActionSpec[];
+  perPlayer: boolean;
+  once: boolean;
+  maxTriggers?: number;
+  cooldownSec?: number;
+}
+
+export const NpcActionRuleSchema: z.ZodType<NpcActionRule> = z.lazy(() =>
+  z.object({
+    id: z.string().regex(/^[a-z0-9_-]+$/).optional(),
+    when: PredicateSchema,
+    actions: z.array(ActionSpecSchema).min(1).max(8),
+    perPlayer: z.boolean().default(false),
+    once: z.boolean().default(true),
+    maxTriggers: z.number().int().min(0).optional(),
+    cooldownSec: z.number().min(0).optional(),
+  }) as unknown as z.ZodType<NpcActionRule>,
+);
 
 export const BoundsSchema = z.object({
   canon: z.object({
@@ -130,6 +156,8 @@ export const BoundsSchema = z.object({
    * declared state plumbing/clipping rules as plot stateDeltas.
    */
   events: z.array(EventBindingSchema).default([]),
+  /** Deterministic state-driven NPC actions (pack-authored, evaluated on state changes). */
+  npcActions: z.array(NpcActionRuleSchema).default([]),
   convergence: z.object({
     defaultNudgeDelaySec: z.number().int().min(10).default(300),
     maxEscalationTier: z.number().int().min(1).max(10).default(3),
@@ -257,19 +285,23 @@ export type CastMember = z.infer<typeof CastMemberSchema>;
 export const FactOperatorSchema = z.enum(["eq", "neq", "gt", "gte", "lt", "lte", "contains"]);
 export type FactOperator = z.infer<typeof FactOperatorSchema>;
 
+export type NodeCompletedPredicate =
+  | string
+  | { id: string; scope?: "shared" | "player" };
+
 export type Predicate =
   | { all: Predicate[] }
   | { any: Predicate[] }
   | { not: Predicate }
   | {
       fact: {
-        scope: "world" | "player";
+        scope: "world" | "player" | "server";
         key: string;
         op: FactOperator;
         value: boolean | number | string;
       };
     }
-  | { nodeCompleted: string }
+  | { nodeCompleted: NodeCompletedPredicate }
   | { playerHasTag: string }
   | { countPlayers: { tag: string; op: FactOperator; value: number } };
 
@@ -280,13 +312,21 @@ export const PredicateSchema: z.ZodType<Predicate, z.ZodTypeDef, unknown> = z.la
     z.object({ not: PredicateSchema }),
     z.object({
       fact: z.object({
-        scope: z.enum(["world", "player"]).default("world"),
+        scope: z.enum(["world", "player", "server"]).default("world"),
         key: z.string().min(1),
         op: FactOperatorSchema,
         value: z.union([z.boolean(), z.number(), z.string()]),
       }),
     }),
-    z.object({ nodeCompleted: z.string().min(1) }),
+    z.object({
+      nodeCompleted: z.union([
+        z.string().min(1),
+        z.object({
+          id: z.string().min(1),
+          scope: z.enum(["shared", "player"]).default("shared"),
+        }),
+      ]),
+    }),
     z.object({ playerHasTag: z.string().min(1) }),
     z.object({
       countPlayers: z.object({
@@ -299,7 +339,7 @@ export const PredicateSchema: z.ZodType<Predicate, z.ZodTypeDef, unknown> = z.la
 );
 
 export const StateDeltaSchema = z.object({
-  scope: z.enum(["world", "player"]).default("world"),
+  scope: z.enum(["world", "player", "server"]).default("world"),
   key: z.string().min(1),
   op: z.enum(["set", "increment", "append_unique"]).default("set"),
   value: z.union([z.boolean(), z.number(), z.string()]),
@@ -329,12 +369,24 @@ export const OutcomeSchema = z.object({
   label: z.string().min(1),
   condition: PredicateSchema.optional(),
   agentSelectable: z.boolean().default(true),
+  /** When true, this outcome advances/completes only for the matching player, not the whole case. */
+  perPlayer: z.boolean().default(false),
   stateDeltas: z.array(StateDeltaSchema).default([]),
   actions: z.array(ActionSpecSchema).default([]),
   nextNodeIds: z.array(z.string()).default([]),
   summaryTemplate: z.string().min(1),
 });
 export type OutcomeSpec = z.infer<typeof OutcomeSchema>;
+
+export const PlotChoiceSchema = z.object({
+  id: z.string().regex(/^[a-z0-9_-]+$/),
+  label: z.string().min(1).max(120),
+  when: PredicateSchema.optional(),
+  stateDeltas: z.array(StateDeltaSchema).default([]),
+  actions: z.array(ActionSpecSchema).default([]),
+  nextNodeIds: z.array(z.string()).default([]),
+});
+export type PlotChoice = z.infer<typeof PlotChoiceSchema>;
 
 export const PlotNodeSchema = z.object({
   id: z.string().regex(/^[a-z0-9_-]+$/),
@@ -346,6 +398,12 @@ export const PlotNodeSchema = z.object({
   entryActions: z.array(ActionSpecSchema).default([]),
   objectives: z.array(ObjectiveSchema).default([]),
   outcomes: z.array(OutcomeSchema).default([]),
+  /** Optional authored decision prompt shown when the node becomes active. */
+  choicePrompt: z.string().min(1).max(1000).optional(),
+  /** Deterministic authored choices; picking one applies its effects without an LLM turn. */
+  choices: z.array(PlotChoiceSchema).default([]),
+  /** When true, the choice prompt cannot be dismissed and blocks NPC dialogue until chosen. */
+  mustChoose: z.boolean().default(false),
   forcedRecoveryHints: z.array(z.string()).default([]),
   allowRetryCycle: z.boolean().default(false),
   isEnding: z.boolean().default(false),

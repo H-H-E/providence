@@ -281,6 +281,13 @@ export const CAPABILITY_POLICIES: readonly CapabilityPolicy[] = [
     params: CONVERSATION_UI_PARAMS,
   },
   {
+    id: "core:prompt_choice",
+    class: "conversation",
+    emitters: ["engine", "pack"],
+    summary: "Open a deterministic authored prompt with fixed choices for a player.",
+    params: { maxStringLength: 1000, maxKeys: 16, allowExtraKeys: true },
+  },
+  {
     id: "core:overhear_notify",
     class: "conversation",
     emitters: ["engine"],
@@ -328,6 +335,13 @@ export const CAPABILITY_POLICIES: readonly CapabilityPolicy[] = [
     emitters: ["micro", "pack"],
     summary: "Grant a bounded item stack to a player.",
     budget: "grant",
+    params: PLAYER_AND_ITEM_GRANT,
+  },
+  {
+    id: "core:item_remove",
+    class: "state",
+    emitters: ["engine", "pack"],
+    summary: "Remove a bounded item quantity from a player's inventory.",
     params: PLAYER_AND_ITEM_GRANT,
   },
   {

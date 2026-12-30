@@ -9,6 +9,7 @@ import dev.providence.story.bridge.GseClient;
 import dev.providence.story.bridge.MapSettingsManager;
 import dev.providence.story.bridge.PendingChoices;
 import dev.providence.story.bridge.PlayerJoinAware;
+import dev.providence.story.bridge.PromptChoices;
 import dev.providence.story.bridge.ZoneManager;
 import dev.providence.story.compat.ae2.Ae2Hook;
 import dev.providence.story.compat.ars.ArsHook;
@@ -528,6 +529,15 @@ public final class Providence {
             }
             return;
         }
+        // Engine-authored decision prompts (R7) are forwarded directly to the GSE.
+        if (PromptChoices.isPendingActor(player.getUUID(), actorId)) {
+            if ("choice".equals(kind)) {
+                handlePromptChoice(player, actorId, reply.choiceId());
+            } else if ("close".equals(kind)) {
+                PromptChoices.handleClose(player, actorId);
+            }
+            return;
+        }
 
         StoryNpcEntity source = rt.npcs.find(actorId);
         if ("close".equals(kind)) {
@@ -561,6 +571,22 @@ public final class Providence {
         if (!rt.inboundDialogue.allow(player.getUUID())) return;
         rt.client.sendEvent(eventType, player.getUUID().toString(), player.getGameProfile().getName(),
                 rt.zones.zoneAt(player), actorId, nearbyPlayerIds(player, actorId, rt), payload);
+    }
+
+    /** Forward a deterministic engine prompt choice to the GSE without NPC proximity checks. */
+    static boolean handlePromptChoice(ServerPlayer player, String actorId, String choiceId) {
+        Runtime rt = active;
+        if (rt == null || player == null || actorId == null || choiceId == null) return false;
+        if (!rt.client.isConnected()) return false;
+        if (player.isSpectator() || !rt.client.participates(player.getUUID().toString())) return false;
+        if (!InboundDialogueGuard.validChoiceId(choiceId)) return false;
+        if (!PromptChoices.isPendingActor(player.getUUID(), actorId)) return false;
+        if (!PromptChoices.resolve(player, actorId)) return false;
+        JsonObject payload = new JsonObject();
+        payload.addProperty("choiceId", choiceId);
+        rt.client.sendEvent("dialogue.choice", player.getUUID().toString(), player.getGameProfile().getName(),
+                rt.zones.zoneAt(player), actorId, List.of(), payload);
+        return true;
     }
 
     static List<String> nearbyPlayerIds(ServerPlayer speaker, String actorId, Runtime rt) {

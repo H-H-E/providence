@@ -1,8 +1,8 @@
 import type { FactOperator, Predicate } from "../schema/story-pack.js";
 
 export interface PredicateContext {
-  getFact(scope: "world" | "player", key: string, playerId?: string): unknown;
-  isNodeCompleted(nodeId: string): boolean;
+  getFact(scope: "world" | "player" | "server", key: string, playerId?: string): unknown;
+  isNodeCompleted(nodeId: string, scope?: "shared" | "player", playerId?: string): boolean;
   playerHasTag(playerId: string | undefined, tag: string): boolean;
   /** Number of players in the current case (legacy: all known players) carrying the tag. */
   countPlayersWithTag(tag: string): number;
@@ -44,7 +44,9 @@ export function evaluatePredicate(predicate: Predicate | undefined, ctx: Predica
     return !evaluatePredicate(predicate.not, ctx);
   }
   if ("nodeCompleted" in predicate) {
-    return ctx.isNodeCompleted(predicate.nodeCompleted);
+    const spec = predicate.nodeCompleted;
+    if (typeof spec === "string") return ctx.isNodeCompleted(spec);
+    return ctx.isNodeCompleted(spec.id, spec.scope ?? "shared", ctx.playerId);
   }
   if ("playerHasTag" in predicate) {
     return ctx.playerHasTag(ctx.playerId, predicate.playerHasTag);

@@ -11,6 +11,7 @@ import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.providence.story.bridge.CapabilityDispatcher;
 import dev.providence.story.bridge.PendingChoices;
+import dev.providence.story.bridge.PromptChoices;
 import dev.providence.story.network.Payloads;
 import dev.providence.story.npc.StoryNpcEntity;
 import net.minecraft.commands.CommandSourceStack;
@@ -171,6 +172,10 @@ final class Commands {
                             if (PendingChoices.isPendingActor(p.getUUID(), actorId)) {
                                 PendingChoices.handleChoice(p, actorId, choiceId);
                                 return reply(c.getSource(), "Choice recorded.");
+                            }
+                            if (PromptChoices.isPendingActor(p.getUUID(), actorId)) {
+                                boolean forwarded = Providence.handlePromptChoice(p, actorId, choiceId);
+                                return reply(c.getSource(), forwarded ? "Choice recorded." : "That prompt is no longer available.");
                             }
                             DialogueTarget target = validateDialogueTarget(p, rt, actorId);
                             if (target.error() != null) return reply(c.getSource(), target.error());

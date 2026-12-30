@@ -17,6 +17,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -47,6 +48,9 @@ public final class CapabilityDispatcher {
             new CapabilityHandler.Descriptor("core:dialogue_close", "Close an open NPC dialogue session.",
                     Map.of("playerId", "string", "actorId", "string"),
                     List.of("core", "ui")),
+            new CapabilityHandler.Descriptor("core:prompt_choice", "Open a deterministic authored prompt with fixed choices for a player.",
+                    Map.of("playerId", "string", "actorId", "string?", "prompt", "string", "choices", "array", "allowClose", "boolean?"),
+                    List.of("core", "ui")),
             new CapabilityHandler.Descriptor("core:overhear_notify", "Notify nearby players that they overheard an NPC exchange.",
                     Map.of("playerIds", "string[]", "actorId", "string", "npcName", "string", "excerpt", "string"),
                     List.of("core", "social")),
@@ -67,6 +71,9 @@ public final class CapabilityDispatcher {
                     List.of("core", "world")),
             new CapabilityHandler.Descriptor("core:item_grant", "Grant a bounded item stack to a player.",
                     Map.of("playerId", "string", "itemId", "string", "count", "number", "displayName", "string?", "lore", "string[]?"),
+                    List.of("core", "reward")),
+            new CapabilityHandler.Descriptor("core:item_remove", "Remove a bounded item quantity from a player's inventory.",
+                    Map.of("playerId", "string", "itemId", "string", "count", "number"),
                     List.of("core", "reward"))
     );
 
@@ -169,6 +176,7 @@ public final class CapabilityDispatcher {
                 }
                 case "core:dialogue_open", "core:dialogue_update" -> openDialogue(params);
                 case "core:dialogue_close" -> closeDialogue(params);
+                case "core:prompt_choice" -> openPromptChoice(params);
                 case "core:overhear_notify" -> overhearNotify(params);
                 case "core:journal_sync" -> journalSync(params);
                 case "core:objective_notify" -> objectiveNotify(params);
@@ -184,6 +192,7 @@ public final class CapabilityDispatcher {
                     yield CapabilityHandler.CommandResult.success(new JsonObject());
                 }
                 case "core:item_grant" -> itemGrant(params);
+                case "core:item_remove" -> itemRemove(params);
                 default -> CapabilityHandler.CommandResult.failure("Unsupported capability: " + capabilityId);
             };
         } catch (RuntimeException ex) {
@@ -261,6 +270,52 @@ public final class CapabilityDispatcher {
             ));
         }
         return CapabilityHandler.CommandResult.success(new JsonObject());
+    }
+
+    private CapabilityHandler.CommandResult openPromptChoice(JsonObject params) {
+        ServerPlayer p = findPlayer(params.get("playerId").getAsString());
+        if (p == null) return CapabilityHandler.CommandResult.failure("Player offline");
+        String prompt = params.has("prompt") && params.get("prompt").isJsonPrimitive()
+                ? params.get("prompt").getAsString() : "";
+        if (prompt.isBlank()) return CapabilityHandler.CommandResult.failure("Missing prompt text");
+        String requestedActor = params.has("actorId") && params.get("actorId").isJsonPrimitive()
+                ? params.get("actorId").getAsString().trim() : "prompt_choice";
+        String actorId = requestedActor.matches("[a-z0-9_-]+") && requestedActor.length() <= 128
+                ? requestedActor : "prompt_choice";
+        List<Payloads.ChoiceEntry> choices = new ArrayList<>();
+        if (params.has("choices") && params.get("choices").isJsonArray()) {
+            for (JsonElement el : params.getAsJsonArray("choices")) {
+                if (!el.isJsonObject() || choices.size() >= 8) continue;
+                JsonObject c = el.getAsJsonObject();
+                if (!c.has("id") || !c.has("label")) continue;
+                String id = c.get("id").getAsString().trim();
+                String label = c.get("label").getAsString().trim();
+                if (!id.matches("[a-z0-9_-]+") || label.isEmpty()) continue;
+                choices.add(new Payloads.ChoiceEntry(id, label.length() > 120 ? label.substring(0, 120) : label));
+            }
+        }
+        if (choices.isEmpty()) return CapabilityHandler.CommandResult.failure("Prompt has no choices");
+        String npcName = params.has("npcName") ? params.get("npcName").getAsString() : "Decision";
+        String npcRole = params.has("npcRole") ? params.get("npcRole").getAsString() : "";
+        boolean allowClose = params.has("allowClose") && params.get("allowClose").isJsonPrimitive()
+                && params.get("allowClose").getAsBoolean();
+        Payloads.OpenDialoguePayload payload = new Payloads.OpenDialoguePayload(
+                actorId,
+                npcName,
+                npcRole,
+                "warden",
+                "#60a5fa",
+                prompt,
+                params.has("tone") ? params.get("tone").getAsString() : "neutral",
+                false,
+                "",
+                choices
+        );
+        PromptChoices.register(p, payload, allowClose);
+        JsonObject res = new JsonObject();
+        res.addProperty("actorId", actorId);
+        res.addProperty("choiceCount", choices.size());
+        return CapabilityHandler.CommandResult.success(res);
     }
 
     private CapabilityHandler.CommandResult overhearNotify(JsonObject params) {
@@ -469,8 +524,41 @@ public final class CapabilityDispatcher {
             }
             if (!lines.isEmpty()) stack.set(DataComponents.LORE, new ItemLore(lines));
         }
-        p.getInventory().add(stack);
-        return CapabilityHandler.CommandResult.success(new JsonObject());
+        InventoryOps.add(p, stack);
+        JsonObject res = new JsonObject();
+        res.addProperty("itemId", itemId);
+        res.addProperty("count", count);
+        if (params.has("displayName") && !params.get("displayName").isJsonNull()) {
+            res.addProperty("displayName", params.get("displayName").getAsString());
+        }
+        return CapabilityHandler.CommandResult.success(res);
+    }
+
+    private CapabilityHandler.CommandResult itemRemove(JsonObject params) {
+        ServerPlayer p = findPlayer(params.get("playerId").getAsString());
+        if (p == null) return CapabilityHandler.CommandResult.failure("Player offline");
+        String itemId = params.has("itemId") && params.get("itemId").isJsonPrimitive()
+                ? params.get("itemId").getAsString().trim() : "";
+        if (itemId.isEmpty()) return CapabilityHandler.CommandResult.failure("Missing itemId");
+        ResourceLocation rl = ResourceLocation.tryParse(itemId);
+        if (rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) {
+            return CapabilityHandler.CommandResult.failure("Unknown item: " + itemId);
+        }
+        int count = params.has("count") && params.get("count").isJsonPrimitive()
+                ? Math.max(1, Math.min(64, params.get("count").getAsInt())) : 1;
+        Item item = BuiltInRegistries.ITEM.get(rl);
+        if (!InventoryOps.has(p, item, count)) {
+            return CapabilityHandler.CommandResult.failure(
+                    "Player does not have " + count + "x " + itemId);
+        }
+        if (!InventoryOps.remove(p, item, count)) {
+            return CapabilityHandler.CommandResult.failure("Could not remove " + count + "x " + itemId);
+        }
+        JsonObject res = new JsonObject();
+        res.addProperty("itemId", itemId);
+        res.addProperty("count", count);
+        res.addProperty("removed", true);
+        return CapabilityHandler.CommandResult.success(res);
     }
 
 }

@@ -152,9 +152,12 @@ cast:
   `cobblemon:start_trainer_battle` roster slots honour `aspects` and `heldItem`.
 - Edit allowlists through `story.edit`, e.g.
   `cast[id=keeper].capabilities` with a `set` (array), `insert` (append one id) or `remove` op.
+- R5–R7 authoring: `bounds.statePolicy.declared` variables, state deltas, event bindings and fact predicates support `scope: server` (shared season facts); `manifest.progressionMode` semantics are `shared`/`hybrid` (join open cases) vs `per_player` (own case, no auto-join); outcomes accept `perPlayer: true`; plot nodes accept `choicePrompt`, `mustChoose` and `choices` (`id`, `label`, optional `when`, `stateDeltas`, `actions`, `nextNodeIds`), surfaced through `core:prompt_choice`; `bounds.npcActions` rules (`when`, `actions`, optional `perPlayer`, `once` default true, `maxTriggers`/`cooldownSec`) fire deterministic pack actions from state without a model call.
+- Core inventory capabilities: `core:item_grant` (adds items; leftovers drop at the player) and `core:item_remove` (atomic removal, fails without consuming if quantity is missing); both are pack/engine-safe and `core:item_grant` may remain micro-emitted with director approval.
 - Validator diagnostics: `UNKNOWN_CAPABILITY`, `CAPABILITY_NOT_ASSIGNED_TO_CAST`,
   `CAPABILITY_SETUP_MISSING`, `CAPABILITY_ALLOWLIST_OMITTED` (warning),
-  `CAPABILITY_EMITTER_DISALLOWED`. `validate` surfaces them in `validation`.
+  `CAPABILITY_EMITTER_DISALLOWED`, `DUPLICATE_CHOICE`, `CHOICES_MISSING`, `DUPLICATE_NPC_ACTION`.
+  `validate` surfaces them in `validation`.
 
 ### Datapack first; KubeJS only when a datapack cannot do it
 

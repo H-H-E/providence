@@ -209,6 +209,19 @@ export const CORE_CAPABILITIES: CapabilityDescriptor[] = [
     tags: ["core", "ui"],
   },
   {
+    id: "core:prompt_choice",
+    description: "Open a deterministic authored prompt with fixed choices for a player.",
+    parameters: {
+      playerId: "string",
+      actorId: "string",
+      promptId: "string?",
+      prompt: "string",
+      choices: "array<{id,label}>",
+      allowClose: "boolean?",
+    },
+    tags: ["core", "ui"],
+  },
+  {
     id: "core:dialogue_update",
     description: "Update the open NPC dialogue text and choices for a player.",
     parameters: {
@@ -281,6 +294,12 @@ export const CORE_CAPABILITIES: CapabilityDescriptor[] = [
     id: "core:item_grant",
     description: "Grant a bounded item stack to a player's inventory.",
     parameters: { playerId: "string", itemId: "string", count: "number", displayName: "string?", lore: "string[]?" },
+    tags: ["core", "reward"],
+  },
+  {
+    id: "core:item_remove",
+    description: "Remove a bounded item quantity from a player's inventory.",
+    parameters: { playerId: "string", itemId: "string", count: "number" },
     tags: ["core", "reward"],
   },
   {

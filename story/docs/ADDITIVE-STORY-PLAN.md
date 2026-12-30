@@ -141,6 +141,8 @@ The largest engine change; replaces one-case-per-world (`councils_v1`, single-te
 - Isolation tests: two groups same NPC; third player switching; no fact/journal/memory/reward leak;
   per-case budgets independent; restart persistence.
 
+Implementation extensions (R5–R7): a `server` scope exists alongside case world/player scopes for shared season facts (credential-free, persistent, seeded on startup); `manifest.progressionMode` now controls case join behaviour (`shared`/`hybrid` join open cases, `per_player` gives each accepting player their own case); per-player outcome progress lives in `case_player_progress_v1` with optional `nodeCompleted: { id, scope }`; and authored node `choices` drive deterministic `core:prompt_choice` prompts without model involvement. See `story/README.md` for the full contract.
+
 Files: `story/gse/src/memory/database.ts`, `story/gse/src/engine/story-engine.ts`,
 `story/gse/src/llm/prompts.ts`, `story/gse/src/llm/mock-director.ts`, tests.
 
