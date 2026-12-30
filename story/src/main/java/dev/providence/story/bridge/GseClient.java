@@ -155,6 +155,22 @@ public final class GseClient implements AutoCloseable {
         sendRaw(msg);
     }
 
+    /**
+     * Sends a server-scoped event with no playerId/playerName (e.g. core:proximity).
+     * Matches the protocol EventMessage schema where player fields are optional.
+     */
+    public void sendServerEvent(String eventType, JsonObject payload) {
+        if (!isConnected()) return;
+        JsonObject msg = new JsonObject();
+        msg.addProperty("type", "event");
+        msg.addProperty("eventId", "ev_" + UUID.randomUUID().toString().substring(0, 12));
+        msg.addProperty("eventType", eventType);
+        msg.addProperty("timestamp", System.currentTimeMillis());
+        msg.add("nearbyPlayerIds", new JsonArray());
+        msg.add("payload", payload == null ? new JsonObject() : payload);
+        sendRaw(msg);
+    }
+
     public void sendAck(String commandId, boolean ok, JsonObject result, String error) {
         if (!isConnected()) return;
         JsonObject ack = new JsonObject();

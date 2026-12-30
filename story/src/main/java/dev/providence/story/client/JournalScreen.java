@@ -13,23 +13,30 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Tactile Pixel-RPG 3-tab Story Journal modal: Quests, Cast & Bonds (with live 3D NPC busts
- * and 5-pip relationship meters), and Chronicle timeline.
+ * Tactile Pixel-RPG 3-tab Story Journal modal: Journal (To do / Done), Cast & Bonds
+ * (with live 3D NPC busts and 5-pip relationship meters), and Chronicle timeline.
  */
 public final class JournalScreen extends Screen {
-    private enum Tab { QUESTS, CAST, CHRONICLE }
+    private enum Tab { JOURNAL, CAST, CHRONICLE }
+
+    private static final int SECTION_HEADER_H = 18;
+    private static final int EMPTY_ROW_H = 18;
+    private static final int CARD_GAP = 6;
+    private static final int SCROLL_STEP_PX = 14;
 
     private record QuestEntry(String title, String description, String zoneId, List<FormattedCharSequence> wrappedDesc) {}
+    private record DoneEntry(String kind, String title, String description, List<FormattedCharSequence> wrappedDesc) {}
     private record NpcBondEntry(String npcId, String name, String role, String zoneId, String mood,
                                 int relationship, String skinPreset, int badgeColor) {}
 
     private String rawJson;
-    private Tab activeTab = Tab.QUESTS;
+    private Tab activeTab = Tab.JOURNAL;
     private int scrollOffset;
     private String storyTitle = "Story Journal";
     private int act = 1;
     private final List<String> badges = new ArrayList<>();
     private final List<QuestEntry> quests = new ArrayList<>();
+    private final List<DoneEntry> doneEntries = new ArrayList<>();
     private final List<NpcBondEntry> npcs = new ArrayList<>();
     private final List<List<FormattedCharSequence>> chronicleLines = new ArrayList<>();
     private int panelLeft, panelTop, panelW, panelH;
@@ -48,6 +55,7 @@ public final class JournalScreen extends Screen {
     private void parseSnapshot() {
         badges.clear();
         quests.clear();
+        doneEntries.clear();
         npcs.clear();
         chronicleLines.clear();
         if (rawJson.isBlank()) {
@@ -76,6 +84,20 @@ public final class JournalScreen extends Screen {
                             ? this.font.split(Component.literal(desc), wrapW)
                             : List.of();
                     quests.add(new QuestEntry(title, desc, zoneId, wrapped));
+                }
+            }
+            if (o.has("done") && o.get("done").isJsonArray()) {
+                int wrapW = Math.max(120, (panelW > 0 ? panelW : 480) - 56);
+                for (JsonElement el : o.getAsJsonArray("done")) {
+                    if (!el.isJsonObject()) continue;
+                    JsonObject d = el.getAsJsonObject();
+                    String kind = "beat".equals(optStr(d, "kind", "objective")) ? "beat" : "objective";
+                    String title = optStr(d, "title", kind.equals("beat") ? "Outcome" : "Completed");
+                    String desc = optStr(d, "description", "");
+                    List<FormattedCharSequence> wrapped = (this.minecraft != null && !desc.isEmpty())
+                            ? this.font.split(Component.literal(desc), wrapW)
+                            : List.of();
+                    doneEntries.add(new DoneEntry(kind, title, desc, wrapped));
                 }
             }
             if (o.has("npcs") && o.get("npcs").isJsonArray()) {
@@ -126,7 +148,7 @@ public final class JournalScreen extends Screen {
         // 3 Tabs
         int tabY = panelTop + 34;
         int tx = panelLeft + 12;
-        tx += addTabButton(tx, tabY, 68, "Quests", Tab.QUESTS) + 4;
+        tx += addTabButton(tx, tabY, 88, "To do / Done", Tab.JOURNAL) + 4;
         tx += addTabButton(tx, tabY, 96, "Cast & Bonds", Tab.CAST) + 4;
         addTabButton(tx, tabY, 76, "Chronicle", Tab.CHRONICLE);
     }
@@ -145,10 +167,16 @@ public final class JournalScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (activeTab == Tab.JOURNAL) {
+            int maxScroll = Math.max(0, journalContentHeight() - journalViewportHeight());
+            if (scrollY > 0) scrollOffset = Math.max(0, scrollOffset - SCROLL_STEP_PX);
+            else if (scrollY < 0) scrollOffset = Math.min(maxScroll, scrollOffset + SCROLL_STEP_PX);
+            return true;
+        }
         int maxScroll = switch (activeTab) {
-            case QUESTS -> Math.max(0, quests.size() - 3);
             case CAST -> Math.max(0, ((npcs.size() + 1) / 2) - castVisibleRows());
             case CHRONICLE -> Math.max(0, chronicleLines.size() - 6);
+            case JOURNAL -> 0;
         };
         if (scrollY > 0) scrollOffset = Math.max(0, scrollOffset - 1);
         else if (scrollY < 0) scrollOffset = Math.min(maxScroll, scrollOffset + 1);
@@ -157,6 +185,35 @@ public final class JournalScreen extends Screen {
 
     private int castVisibleRows() {
         return Math.max(1, (panelH - 72) / 56);
+    }
+
+    private int journalViewportHeight() {
+        return Math.max(40, panelH - 72);
+    }
+
+    private static int questCardHeight(QuestEntry q) {
+        return 26 + Math.min(3, q.wrappedDesc.size()) * 10;
+    }
+
+    private static int doneCardHeight(DoneEntry d) {
+        return 22 + Math.min(3, d.wrappedDesc.size()) * 10;
+    }
+
+    private int journalContentHeight() {
+        int h = SECTION_HEADER_H;
+        if (quests.isEmpty()) {
+            h += EMPTY_ROW_H;
+        } else {
+            for (QuestEntry q : quests) h += questCardHeight(q) + CARD_GAP;
+        }
+        h += 4;
+        h += SECTION_HEADER_H;
+        if (doneEntries.isEmpty()) {
+            h += EMPTY_ROW_H;
+        } else {
+            for (DoneEntry d : doneEntries) h += doneCardHeight(d) + 5;
+        }
+        return h + 4;
     }
 
     @Override
@@ -197,46 +254,101 @@ public final class JournalScreen extends Screen {
         }
 
         switch (activeTab) {
-            case QUESTS -> renderQuests(g, contentX, contentY, contentW, contentH);
+            case JOURNAL -> renderJournal(g, contentX, contentY, contentW, contentH);
             case CAST -> renderCast(g, contentX, contentY, contentW, contentH, mouseX, mouseY);
             case CHRONICLE -> renderChronicle(g, contentX, contentY, contentW, contentH);
         }
     }
 
-    private void renderQuests(GuiGraphics g, int x, int y, int w, int h) {
+    private void renderJournal(GuiGraphics g, int x, int y, int w, int h) {
+        int contentH = journalContentHeight();
+        int maxScroll = Math.max(0, contentH - h);
+        scrollOffset = Math.clamp(scrollOffset, 0, maxScroll);
+
+        g.enableScissor(x, y, x + w - 8, y + h);
+        int curY = y - scrollOffset;
+
+        // TO DO section
+        drawSectionHeader(g, "TO DO", x, curY, w, RpgUi.BRASS_BRIGHT);
+        curY += SECTION_HEADER_H;
         if (quests.isEmpty()) {
-            RpgUi.drawBeveledPanel(g, x, y, w, 40, RpgUi.BG_SURFACE, RpgUi.BORDER_SUBTLE);
-            g.drawString(this.font, "All current objectives are complete.", x + 12, y + 16, RpgUi.INK_MUTED, false);
-            return;
+            g.drawString(this.font, "Nothing to do right now.", x + 8, curY + 3, RpgUi.INK_MUTED, false);
+            curY += EMPTY_ROW_H;
+        } else {
+            for (int i = 0; i < quests.size(); i++) {
+                QuestEntry q = quests.get(i);
+                int cardH = questCardHeight(q);
+                if (curY + cardH >= y && curY <= y + h) {
+                    drawQuestCard(g, q, i == 0, x, curY, w - 8);
+                }
+                curY += cardH + CARD_GAP;
+            }
         }
-        int curY = y;
-        scrollOffset = Math.min(scrollOffset, Math.max(0, quests.size() - 1));
-        int drawn = 0;
-        for (int i = scrollOffset; i < quests.size(); i++) {
-            QuestEntry q = quests.get(i);
-            boolean primary = i == 0;
-            int descCount = Math.min(3, q.wrappedDesc.size());
-            int cardH = 26 + descCount * 10;
-            if (curY + cardH > y + h && drawn > 0) break;
-            RpgUi.drawBeveledPanel(g, x, curY, w - 8, cardH, primary ? RpgUi.BG_SURFACE_HOVER : RpgUi.BG_SURFACE, primary ? RpgUi.BRASS : RpgUi.BORDER_SUBTLE);
-            if (primary) {
-                g.fill(x + 1, curY + 2, x + 4, curY + cardH - 2, RpgUi.BRASS);
+
+        curY += 4;
+
+        // DONE section
+        drawSectionHeader(g, "DONE", x, curY, w, RpgUi.SUCCESS);
+        curY += SECTION_HEADER_H;
+        if (doneEntries.isEmpty()) {
+            g.drawString(this.font, "Nothing completed yet.", x + 8, curY + 3, RpgUi.INK_MUTED, false);
+        } else {
+            for (DoneEntry d : doneEntries) {
+                int cardH = doneCardHeight(d);
+                if (curY + cardH >= y && curY <= y + h) {
+                    drawDoneCard(g, d, x, curY, w - 8);
+                }
+                curY += cardH + 5;
             }
-            String label = (primary ? "✦ " : "• ") + q.title;
-            g.drawString(this.font, this.font.plainSubstrByWidth(label, w - 120), x + 10, curY + 7, primary ? RpgUi.BRASS_BRIGHT : RpgUi.INK_PRIMARY, true);
-            if (!q.zoneId.isEmpty()) {
-                String zText = q.zoneId.replace('_', ' ');
-                int zw = this.font.width(zText) + 8;
-                RpgUi.drawPill(g, this.font, x + w - 16 - zw, curY + 6, zText, RpgUi.BG_INSET, RpgUi.BORDER_SUBTLE, RpgUi.INFO);
-            }
-            int ly = curY + 20;
-            for (int d = 0; d < descCount; d++) {
-                g.drawString(this.font, q.wrappedDesc.get(d), x + 10, ly + d * 10, RpgUi.INK_BODY, false);
-            }
-            curY += cardH + 6;
-            drawn++;
         }
-        RpgUi.drawScrollbar(g, x + w - 4, y, h, scrollOffset, Math.max(1, drawn), quests.size());
+        g.disableScissor();
+
+        RpgUi.drawScrollbar(g, x + w - 4, y, h, scrollOffset, h, contentH);
+    }
+
+    private void drawSectionHeader(GuiGraphics g, String label, int x, int y, int w, int color) {
+        g.drawString(this.font, label, x + 4, y + 4, color, true);
+        int tw = this.font.width(label);
+        int lineX = x + 12 + tw;
+        if (lineX < x + w - 10) {
+            g.fill(lineX, y + 8, x + w - 10, y + 9, RpgUi.BORDER_SUBTLE);
+        }
+    }
+
+    private void drawQuestCard(GuiGraphics g, QuestEntry q, boolean primary, int x, int y, int w) {
+        int descCount = Math.min(3, q.wrappedDesc.size());
+        int cardH = questCardHeight(q);
+        RpgUi.drawBeveledPanel(g, x, y, w, cardH, primary ? RpgUi.BG_SURFACE_HOVER : RpgUi.BG_SURFACE, primary ? RpgUi.BRASS : RpgUi.BORDER_SUBTLE);
+        if (primary) {
+            g.fill(x + 1, y + 2, x + 4, y + cardH - 2, RpgUi.BRASS);
+        }
+        String label = (primary ? "✦ " : "• ") + q.title;
+        g.drawString(this.font, this.font.plainSubstrByWidth(label, w - 120), x + 10, y + 7, primary ? RpgUi.BRASS_BRIGHT : RpgUi.INK_PRIMARY, true);
+        if (!q.zoneId.isEmpty()) {
+            String zText = q.zoneId.replace('_', ' ');
+            int zw = this.font.width(zText) + 8;
+            RpgUi.drawPill(g, this.font, x + w - 16 - zw, y + 6, zText, RpgUi.BG_INSET, RpgUi.BORDER_SUBTLE, RpgUi.INFO);
+        }
+        int ly = y + 20;
+        for (int d = 0; d < descCount; d++) {
+            g.drawString(this.font, q.wrappedDesc.get(d), x + 10, ly + d * 10, RpgUi.INK_BODY, false);
+        }
+    }
+
+    private void drawDoneCard(GuiGraphics g, DoneEntry d, int x, int y, int w) {
+        boolean beat = "beat".equals(d.kind);
+        int descCount = Math.min(3, d.wrappedDesc.size());
+        int cardH = doneCardHeight(d);
+        // Dimmer surface than active objectives so completed rows recede visually.
+        RpgUi.drawBeveledPanel(g, x, y, w, cardH, RpgUi.BG_PANEL, 0x00000000);
+        int checkColor = beat ? RpgUi.BRASS_BRIGHT : RpgUi.SUCCESS;
+        g.drawString(this.font, "✔", x + 8, y + 6, checkColor, true);
+        String title = this.font.plainSubstrByWidth(d.title, w - 34);
+        g.drawString(this.font, title, x + 20, y + 6, beat ? RpgUi.BRASS : RpgUi.INK_BODY, true);
+        int ly = y + 17;
+        for (int i = 0; i < descCount; i++) {
+            g.drawString(this.font, d.wrappedDesc.get(i), x + 20, ly + i * 10, RpgUi.INK_MUTED, false);
+        }
     }
 
     private void renderCast(GuiGraphics g, int x, int y, int w, int h, int mouseX, int mouseY) {

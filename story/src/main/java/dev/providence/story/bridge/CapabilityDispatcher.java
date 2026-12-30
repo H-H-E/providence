@@ -46,7 +46,7 @@ public final class CapabilityDispatcher {
                     Map.of("playerIds", "string[]", "actorId", "string", "npcName", "string", "excerpt", "string"),
                     List.of("core", "social")),
             new CapabilityHandler.Descriptor("core:journal_sync", "Sync story journal data to a player's client UI.",
-                    Map.of("playerId", "string", "storyTitle", "string", "objectives", "array"),
+                    Map.of("playerId", "string", "storyTitle", "string", "objectives", "array", "done", "array"),
                     List.of("core", "ui")),
             new CapabilityHandler.Descriptor("core:objective_notify", "Send a concise objective update to a player.",
                     Map.of("playerId", "string", "title", "string", "description", "string"),
@@ -71,6 +71,7 @@ public final class CapabilityDispatcher {
             "core:advancement", "core:item_crafted",
             "core:item_smelted", "core:block_placed", "core:block_broken", "core:entity_killed",
             "core:item_picked_up", "core:item_consumed", "core:dimension_entered", "core:player_slept",
+            "core:proximity",
             "npc.interact", "dialogue.choice", "dialogue.free_text", "dialogue.close"
     );
 

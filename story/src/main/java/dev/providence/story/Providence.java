@@ -77,6 +77,10 @@ public final class Providence {
 
     private static volatile Runtime active;
 
+    private static final int PROXIMITY_INTERVAL_TICKS = 200; // ~10s
+    private static final double PROXIMITY_RADIUS = 16.0;
+    private static final int PROXIMITY_WINDOW_SEC = 10;
+
     public static final class Runtime implements AutoCloseable {
         public final MinecraftServer server;
         public final Config config;
@@ -168,6 +172,47 @@ public final class Providence {
                             entry.getValue(), null, List.of(), payload);
                 }
             }
+            if (tickCount % PROXIMITY_INTERVAL_TICKS == 0) {
+                emitProximity();
+            }
+        }
+
+        /**
+         * Emits core:proximity with every unique pair of enrolled, non-spectator players in the same
+         * dimension within PROXIMITY_RADIUS blocks. Pairs are normalized so uuidA < uuidB.
+         * No event is sent when there are no pairs.
+         */
+        private void emitProximity() {
+            if (!client.isConnected()) return;
+            List<ServerPlayer> players = server.getPlayerList().getPlayers();
+            double maxDistSq = PROXIMITY_RADIUS * PROXIMITY_RADIUS;
+            JsonArray pairs = new JsonArray();
+            for (int i = 0; i < players.size(); i++) {
+                ServerPlayer a = players.get(i);
+                if (a.isSpectator() || !client.participates(a.getUUID().toString())) continue;
+                for (int j = i + 1; j < players.size(); j++) {
+                    ServerPlayer b = players.get(j);
+                    if (b.isSpectator() || !client.participates(b.getUUID().toString())) continue;
+                    if (a.level() != b.level()) continue;
+                    if (a.distanceToSqr(b) > maxDistSq) continue;
+                    String ua = a.getUUID().toString();
+                    String ub = b.getUUID().toString();
+                    if (ua.compareTo(ub) > 0) {
+                        String tmp = ua;
+                        ua = ub;
+                        ub = tmp;
+                    }
+                    JsonArray pair = new JsonArray();
+                    pair.add(ua);
+                    pair.add(ub);
+                    pairs.add(pair);
+                }
+            }
+            if (pairs.isEmpty()) return;
+            JsonObject payload = new JsonObject();
+            payload.add("pairs", pairs);
+            payload.addProperty("windowSec", PROXIMITY_WINDOW_SEC);
+            client.sendServerEvent("core:proximity", payload);
         }
 
         @Override
