@@ -80,6 +80,7 @@ public final class Providence {
     private static final int PROXIMITY_INTERVAL_TICKS = 200; // ~10s
     private static final double PROXIMITY_RADIUS = 16.0;
     private static final int PROXIMITY_WINDOW_SEC = 10;
+    private static final int MAX_NEARBY_PLAYERS = 16;
 
     public static final class Runtime implements AutoCloseable {
         public final MinecraftServer server;
@@ -92,6 +93,7 @@ public final class Providence {
         public final ShopManager shops;
         public final CapabilityDispatcher dispatcher;
         public final GseClient client;
+        public final InboundDialogueGuard inboundDialogue = new InboundDialogueGuard();
         public final boolean cobblemonLoaded;
         private final List<AutoCloseable> closeables = new ArrayList<>();
 
@@ -456,13 +458,20 @@ public final class Providence {
 
     public static void handleNpcInteract(ServerPlayer player, StoryNpcEntity npc) {
         Runtime rt = active;
-        if (rt == null) return;
+        if (rt == null || npc == null) return;
+        if (player.isSpectator()) return;
         if (!rt.client.participates(player.getUUID().toString())) {
             player.sendSystemMessage(Component.literal("Story is not active for you yet. Use /pvs join to enable it."));
             return;
         }
         if (!rt.client.isConnected()) {
             player.sendSystemMessage(Component.literal("✦ " + npc.displayName() + ": (GSE sidecar offline — try again soon.)"));
+            return;
+        }
+        if (!npc.isAlive() || npc.level() != player.level()
+                || npc.distanceToSqr(player) > InboundDialogueGuard.MAX_INTERACTION_DISTANCE_SQR) return;
+        if (!rt.inboundDialogue.allow(player.getUUID())) {
+            player.sendSystemMessage(Component.literal("Slow down — too many interactions. Try again in a moment."));
             return;
         }
         JsonObject payload = new JsonObject();
@@ -487,29 +496,44 @@ public final class Providence {
 
     private static void handleDialogueReply(ServerPlayer player, Payloads.DialogueReplyPayload reply) {
         Runtime rt = active;
-        if (rt == null) return;
+        if (rt == null || reply == null) return;
+        String actorId = reply.actorId();
+        String kind = reply.kind();
+        if (!InboundDialogueGuard.validActorId(actorId)) return;
+        if (!"close".equals(kind) && !"choice".equals(kind) && !"free_text".equals(kind)) return;
+
+        StoryNpcEntity source = rt.npcs.find(actorId);
+        if ("close".equals(kind)) {
+            if (source != null && player.getUUID().toString().equals(source.talkingTo())) source.setTalkingTo("");
+            if (player.isSpectator() || !rt.client.participates(player.getUUID().toString())) return;
+            if (!rt.client.isConnected()) return;
+            if (!rt.inboundDialogue.allow(player.getUUID())) return;
+            rt.client.sendEvent("dialogue.close", player.getUUID().toString(), player.getGameProfile().getName(),
+                    rt.zones.zoneAt(player), actorId, nearbyPlayerIds(player, actorId, rt), new JsonObject());
+            return;
+        }
+
+        if (player.isSpectator() || !rt.client.participates(player.getUUID().toString())) return;
+        if (source == null || !source.isAlive() || source.level() != player.level()
+                || source.distanceToSqr(player) > InboundDialogueGuard.MAX_INTERACTION_DISTANCE_SQR) return;
+
         JsonObject payload = new JsonObject();
-        StoryNpcEntity source = rt.npcs.find(reply.actorId());
-        if (!"close".equals(reply.kind()) && (source == null || source.level() != player.level()
-                || player.isSpectator() || source.distanceToSqr(player) > 64)) return;
-        String eventType = switch (reply.kind()) {
-            case "choice" -> {
-                payload.addProperty("choiceId", reply.choiceId());
-                payload.addProperty("label", reply.text());
-                yield "dialogue.choice";
-            }
-            case "close" -> {
-                StoryNpcEntity npc = rt.npcs.find(reply.actorId());
-                if (npc != null && player.getUUID().toString().equals(npc.talkingTo())) npc.setTalkingTo("");
-                yield "dialogue.close";
-            }
-            default -> {
-                payload.addProperty("text", reply.text());
-                yield "dialogue.free_text";
-            }
-        };
+        String eventType;
+        if ("choice".equals(kind)) {
+            if (!InboundDialogueGuard.validChoiceId(reply.choiceId())) return;
+            if (!InboundDialogueGuard.validFreeText(reply.text())) return;
+            payload.addProperty("choiceId", reply.choiceId());
+            payload.addProperty("label", reply.text());
+            eventType = "dialogue.choice";
+        } else {
+            if (!InboundDialogueGuard.validFreeText(reply.text())) return;
+            payload.addProperty("text", reply.text());
+            eventType = "dialogue.free_text";
+        }
+        if (!rt.client.isConnected()) return;
+        if (!rt.inboundDialogue.allow(player.getUUID())) return;
         rt.client.sendEvent(eventType, player.getUUID().toString(), player.getGameProfile().getName(),
-                rt.zones.zoneAt(player), reply.actorId(), nearbyPlayerIds(player, reply.actorId(), rt), payload);
+                rt.zones.zoneAt(player), actorId, nearbyPlayerIds(player, actorId, rt), payload);
     }
 
     static List<String> nearbyPlayerIds(ServerPlayer speaker, String actorId, Runtime rt) {
@@ -518,9 +542,11 @@ public final class Providence {
         double maxSq = radius * radius;
         List<String> out = new ArrayList<>();
         for (ServerPlayer other : speaker.server.getPlayerList().getPlayers()) {
+            if (out.size() >= MAX_NEARBY_PLAYERS) break;
             if (other == speaker || other.level() != speaker.level() || other.isSpectator()) continue;
-            if (!rt.client.participates(other.getUUID().toString())) continue;
-            if (other.distanceToSqr(speaker) <= maxSq) out.add(other.getUUID().toString());
+            String id = other.getUUID().toString();
+            if (!rt.client.participates(id)) continue;
+            if (other.distanceToSqr(speaker) <= maxSq) out.add(id);
         }
         return out;
     }

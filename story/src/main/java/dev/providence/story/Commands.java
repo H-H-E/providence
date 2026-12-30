@@ -11,6 +11,7 @@ import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.providence.story.bridge.CapabilityDispatcher;
 import dev.providence.story.network.Payloads;
+import dev.providence.story.npc.StoryNpcEntity;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
@@ -139,9 +140,18 @@ final class Commands {
                             ServerPlayer p = c.getSource().getPlayerOrException();
                             var rt = current.get();
                             if (rt == null) return 0;
-                            JsonObject payload = new JsonObject();
-                            payload.addProperty("text", StringArgumentType.getString(c, "message"));
                             String actorId = StringArgumentType.getString(c, "actorId");
+                            DialogueTarget target = validateDialogueTarget(p, rt, actorId);
+                            if (target.error() != null) return reply(c.getSource(), target.error());
+                            String message = StringArgumentType.getString(c, "message");
+                            if (!InboundDialogueGuard.validFreeText(message)) {
+                                return reply(c.getSource(), "Message must be 1-" + InboundDialogueGuard.MAX_FREE_TEXT_LENGTH + " characters.");
+                            }
+                            if (!rt.inboundDialogue.allow(p.getUUID())) {
+                                return reply(c.getSource(), "Slow down — too many dialogue actions. Try again in a moment.");
+                            }
+                            JsonObject payload = new JsonObject();
+                            payload.addProperty("text", message);
                             rt.client.sendEvent("dialogue.free_text", p.getUUID().toString(), p.getGameProfile().getName(),
                                     rt.zones.zoneAt(p), actorId, Providence.nearbyPlayerIds(p, actorId, rt), payload);
                             return 1;
@@ -152,9 +162,18 @@ final class Commands {
                             ServerPlayer p = c.getSource().getPlayerOrException();
                             var rt = current.get();
                             if (rt == null) return 0;
-                            JsonObject payload = new JsonObject();
-                            payload.addProperty("choiceId", StringArgumentType.getString(c, "choiceId"));
                             String actorId = StringArgumentType.getString(c, "actorId");
+                            DialogueTarget target = validateDialogueTarget(p, rt, actorId);
+                            if (target.error() != null) return reply(c.getSource(), target.error());
+                            String choiceId = StringArgumentType.getString(c, "choiceId");
+                            if (!InboundDialogueGuard.validChoiceId(choiceId)) {
+                                return reply(c.getSource(), "Invalid dialogue choice.");
+                            }
+                            if (!rt.inboundDialogue.allow(p.getUUID())) {
+                                return reply(c.getSource(), "Slow down — too many dialogue actions. Try again in a moment.");
+                            }
+                            JsonObject payload = new JsonObject();
+                            payload.addProperty("choiceId", choiceId);
                             rt.client.sendEvent("dialogue.choice", p.getUUID().toString(), p.getGameProfile().getName(),
                                     rt.zones.zoneAt(p), actorId, Providence.nearbyPlayerIds(p, actorId, rt), payload);
                             return 1;
@@ -263,6 +282,27 @@ final class Commands {
         root.then(admin);
 
         dispatcher.register(root);
+    }
+
+    private record DialogueTarget(StoryNpcEntity npc, String error) {}
+
+    // Shared validation for /pvs talk and /pvs choose; mirrors handleDialogueReply bounds.
+    private static DialogueTarget validateDialogueTarget(ServerPlayer player, Providence.Runtime rt, String actorId) {
+        if (!rt.client.isConnected()) return new DialogueTarget(null, "Story server offline.");
+        if (player.isSpectator()) return new DialogueTarget(null, "Spectators cannot talk to characters.");
+        if (!rt.client.participates(player.getUUID().toString())) {
+            return new DialogueTarget(null, "Use /pvs join to re-enable story events.");
+        }
+        if (!InboundDialogueGuard.validActorId(actorId)) {
+            return new DialogueTarget(null, "Invalid character id.");
+        }
+        StoryNpcEntity npc = rt.npcs.find(actorId);
+        if (npc == null) return new DialogueTarget(null, "That character is not here.");
+        if (!npc.isAlive() || npc.level() != player.level()
+                || npc.distanceToSqr(player) > InboundDialogueGuard.MAX_INTERACTION_DISTANCE_SQR) {
+            return new DialogueTarget(null, "Stand within eight blocks of that character.");
+        }
+        return new DialogueTarget(npc, null);
     }
 
     // Both halves of a handoff require an online, nearby target in the same dimension.

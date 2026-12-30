@@ -28,6 +28,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -82,6 +83,28 @@ public final class GseGameTest {
         if (requireCobble) h.assertTrue(cobbleLoaded, "Cobblemon mod must be loaded for cobblemon profile");
 
         ServerLevel level = h.getLevel();
+        // Inbound dialogue guard: deterministic bounds and sliding-window rate limit.
+        h.assertTrue(!InboundDialogueGuard.validFreeText(""), "Empty free text must be rejected");
+        h.assertTrue(!InboundDialogueGuard.validFreeText("   "), "Blank free text must be rejected");
+        h.assertTrue(!InboundDialogueGuard.validFreeText("x".repeat(InboundDialogueGuard.MAX_FREE_TEXT_LENGTH + 1)),
+                "Overlong free text must be rejected");
+        h.assertTrue(InboundDialogueGuard.validFreeText("x".repeat(InboundDialogueGuard.MAX_FREE_TEXT_LENGTH)),
+                "Max-length free text must be allowed");
+        h.assertTrue(!InboundDialogueGuard.validActorId("x".repeat(InboundDialogueGuard.MAX_ACTOR_ID_LENGTH + 1)),
+                "Overlong actor id must be rejected");
+        h.assertTrue(InboundDialogueGuard.validActorId("clerk"), "Valid actor id must be accepted");
+        h.assertTrue(!InboundDialogueGuard.validChoiceId("bad choice"), "Choice ids with whitespace must be rejected");
+        h.assertTrue(InboundDialogueGuard.validChoiceId("lead:cellar"), "Valid choice id must be accepted");
+        AtomicLong guardClock = new AtomicLong(0L);
+        InboundDialogueGuard guard = new InboundDialogueGuard(20, 60_000_000_000L, guardClock::get);
+        UUID guardPlayer = UUID.randomUUID();
+        for (int i = 0; i < 20; i++) {
+            h.assertTrue(guard.allow(guardPlayer), "Guard should allow event " + i);
+        }
+        h.assertTrue(!guard.allow(guardPlayer), "Guard should throttle the 21st event in a minute");
+        guardClock.set(60_000_000_001L);
+        h.assertTrue(guard.allow(guardPlayer), "Guard should allow again after the window slides");
+
         BlockPos origin = h.absolutePos(new BlockPos(2, 2, 2));
         ServerPlayer ash = connect(level, "Ash", origin);
         ServerPlayer maya = connect(level, "Maya", origin.offset(2, 0, 0));
@@ -237,6 +260,23 @@ public final class GseGameTest {
                                 .equals("minecraft:paper"), "Held item must come from server");
                         h.assertTrue(sawMaya, "Expected Maya in nearbyPlayerIds for overhearing");
 
+                        // Command hardening: unknown/far targets and invalid choices never emit events;
+                        // nearby /pvs talk works and shares the 20/min inbound dialogue bucket.
+                        var ashSource = ash.createCommandSourceStack();
+                        var commands = ash.server.getCommands();
+                        commands.performPrefixedCommand(ashSource, "pvs talk ghost ghost-probe");
+                        commands.performPrefixedCommand(ashSource, "pvs choose ghost ghost-choice");
+                        double homeX = origin.getX() + 0.5;
+                        double homeY = origin.getY();
+                        double homeZ = origin.getZ() + 0.5;
+                        ash.moveTo(origin.getX() + 20.5, homeY, homeZ);
+                        commands.performPrefixedCommand(ashSource, "pvs talk clerk far-probe");
+                        ash.moveTo(homeX, homeY, homeZ);
+                        commands.performPrefixedCommand(ashSource, "pvs talk clerk near-probe");
+                        for (int i = 0; i < 25; i++) {
+                            commands.performPrefixedCommand(ashSource, "pvs talk clerk spam-" + i);
+                        }
+
                         JsonObject dlg = new JsonObject();
                         dlg.addProperty("playerId", ash.getUUID().toString());
                         dlg.addProperty("actorId", "clerk");
@@ -286,6 +326,35 @@ public final class GseGameTest {
                         h.assertTrue(ws.acks.get("cmd_ov").get("ok").getAsBoolean(), "core:overhear_notify failed");
                         h.assertTrue(ws.acks.get("cmd_journal").get("ok").getAsBoolean(), "core:journal_sync failed");
                         h.assertTrue(ws.acks.get("cmd_wp_set").get("ok").getAsBoolean(), "core:waypoint_set failed");
+
+                        int ashDialogueEvents = 0;
+                        int ashFreeTextEvents = 0;
+                        boolean sawNearProbe = false;
+                        synchronized (ws.eventLog) {
+                            for (JsonObject ev : ws.eventLog) {
+                                String pid = ev.has("playerId") ? ev.get("playerId").getAsString() : "";
+                                if (!ash.getUUID().toString().equals(pid)) continue;
+                                String eventType = ev.get("eventType").getAsString();
+                                if ("dialogue.choice".equals(eventType)) {
+                                    h.fail("Invalid /pvs choose must not emit dialogue.choice");
+                                }
+                                if (!"npc.interact".equals(eventType) && !"dialogue.free_text".equals(eventType)) continue;
+                                ashDialogueEvents++;
+                                if ("dialogue.free_text".equals(eventType)) {
+                                    ashFreeTextEvents++;
+                                    JsonObject payload = ev.getAsJsonObject("payload");
+                                    String text = payload.has("text") ? payload.get("text").getAsString() : "";
+                                    if ("near-probe".equals(text)) sawNearProbe = true;
+                                    h.assertTrue(!"far-probe".equals(text), "Far /pvs talk must not emit an event");
+                                    h.assertTrue(!"ghost-probe".equals(text), "Unknown-actor /pvs talk must not emit an event");
+                                }
+                            }
+                        }
+                        h.assertTrue(sawNearProbe, "Nearby /pvs talk should emit dialogue.free_text");
+                        h.assertTrue(ashDialogueEvents == 20,
+                                "Inbound dialogue must be capped at 20/min, got " + ashDialogueEvents);
+                        h.assertTrue(ashFreeTextEvents == 19,
+                                "Expected 19 free_text events (1 near + 18 spam), got " + ashFreeTextEvents);
 
                         String hudStr = Providence.runtime().dispatcher.lastHudFor(ash.getUUID());
                         h.assertTrue(!hudStr.isEmpty(), "Expected resolved HUD JSON after journal_sync");
@@ -401,6 +470,7 @@ public final class GseGameTest {
         final int port;
         final AtomicBoolean helloReceived = new AtomicBoolean(false);
         final java.util.Map<String, JsonObject> events = new ConcurrentHashMap<>();
+        final List<JsonObject> eventLog = Collections.synchronizedList(new ArrayList<>());
         final Set<String> advertisedCaps = ConcurrentHashMap.newKeySet();
         final Map<String, JsonObject> acks = new ConcurrentHashMap<>();
         final AtomicReference<JsonObject> lastInteract = new AtomicReference<>();
@@ -458,6 +528,7 @@ public final class GseGameTest {
             } else if ("event".equals(type)) {
                 String event = obj.get("eventType").getAsString();
                 events.put(event, obj);
+                eventLog.add(obj);
                 if ("npc.interact".equals(event)) lastInteract.set(obj);
             }
         }
