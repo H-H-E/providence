@@ -223,6 +223,8 @@ public final class Providence {
 
     @SubscribeEvent public void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent e) {
         if (active != null && e.getEntity() instanceof ServerPlayer p) {
+            // Auto-enroll every player on login so the sidecar receives their events without a command.
+            active.client.enroll(p.getUUID().toString());
             active.client.sendEvent("player.join", p.getUUID().toString(), p.getGameProfile().getName(),
                     active.zones.zoneAt(p), null, List.of(), new JsonObject());
         }
@@ -233,6 +235,7 @@ public final class Providence {
             active.zones.forgetPlayer(p.getUUID());
             active.client.sendEvent("player.leave", p.getUUID().toString(), p.getGameProfile().getName(),
                     null, null, List.of(), new JsonObject());
+            active.client.withdraw(p.getUUID().toString());
         }
     }
 
@@ -269,7 +272,7 @@ public final class Providence {
         Runtime rt = active;
         if (rt == null) return;
         if (!rt.client.participates(player.getUUID().toString())) {
-            player.sendSystemMessage(Component.literal("Join the story with /pvs join or /pvs council join <role>."));
+            player.sendSystemMessage(Component.literal("Story is paused for you. Use /pvs join to re-enable."));
             return;
         }
         if (!rt.client.isConnected()) {

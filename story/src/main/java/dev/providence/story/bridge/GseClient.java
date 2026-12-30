@@ -122,6 +122,7 @@ public final class GseClient implements AutoCloseable {
 
     private final java.util.Set<String> listeners = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+    // Players are auto-enrolled on login; withdraw only happens via /pvs leave (personal mute) or logout.
     public boolean participates(String id) { return listeners.contains(id); }
     public void enroll(String id) { listeners.add(id); }
     public void withdraw(String id) { listeners.remove(id); }

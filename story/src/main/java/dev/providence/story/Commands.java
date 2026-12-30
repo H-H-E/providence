@@ -43,10 +43,14 @@ final class Commands {
             var p = c.getSource().getPlayerOrException();
             var rt = current.get();
             if (rt == null || !rt.client.isConnected()) return reply(c.getSource(), "Story server offline.");
-            rt.client.enroll(p.getUUID().toString());
-            rt.client.sendEvent("player.join", p.getUUID().toString(), p.getGameProfile().getName(),
+            String id = p.getUUID().toString();
+            if (rt.client.participates(id)) {
+                return reply(c.getSource(), "Story is already enabled. Open your journal with J.");
+            }
+            rt.client.enroll(id);
+            rt.client.sendEvent("player.join", id, p.getGameProfile().getName(),
                     rt.zones.zoneAt(p), null, List.of(), new JsonObject());
-            return reply(c.getSource(), "Joined the story. Open your journal with J.");
+            return reply(c.getSource(), "Story enabled again. Open your journal with J.");
         }));
         root.then(literal("leave").executes(c -> {
             var p = c.getSource().getPlayerOrException();
@@ -55,7 +59,7 @@ final class Commands {
             String id = p.getUUID().toString();
             rt.client.sendEvent("player.leave", id, p.getGameProfile().getName(), null, null, List.of(), new JsonObject());
             rt.client.withdraw(id);
-            return reply(c.getSource(), "Story participation paused. Your seat is saved.");
+            return reply(c.getSource(), "Story paused for you. Use /pvs join to resume.");
         }));
         var council = literal("council").executes(c ->
                 councilEvent(c.getSource(), current.get(), "status", "", null));
@@ -207,8 +211,7 @@ final class Commands {
         ServerPlayer player = source.getPlayerOrException();
         if (rt == null || !rt.client.isConnected()) return reply(source, "Story server offline.");
         if (player.isSpectator()) return reply(source, "Spectators cannot join the council.");
-        if (verb.equals("join")) rt.client.enroll(player.getUUID().toString());
-        if (!rt.client.participates(player.getUUID().toString())) return reply(source, "Use /pvs join first.");
+        if (!rt.client.participates(player.getUUID().toString())) return reply(source, "Use /pvs join to re-enable story events.");
         var payload = new JsonObject();
         List<String> nearby = List.of();
         if (target != null) {
