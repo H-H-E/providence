@@ -169,6 +169,22 @@ export interface LlmUsageSummary {
   blocks: Array<{ day: string; count: number }>;
 }
 
+export interface DialogueCacheRow {
+  cacheKey: string;
+  scope: "global" | "player";
+  worldId: string;
+  caseId: string | null;
+  playerId: string | null;
+  npcId: string;
+  npcSchemaHash: string;
+  signatureJson: string;
+  payloadJson: string;
+  payloadBytes: number;
+  createdAt: number;
+  lastUsedAt: number;
+  hits: number;
+}
+
 /**
  * Single-file SQLite persistence using Node 22 built-in node:sqlite + FTS5.
  * Tuned for low memory footprint inside a Docker sidecar.
@@ -378,6 +394,23 @@ export class GseDatabase {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (case_id, actor_id)
       );
+
+      CREATE TABLE IF NOT EXISTS dialogue_cache_v1 (
+        cache_key TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,
+        world_id TEXT NOT NULL,
+        case_id TEXT,
+        player_id TEXT,
+        npc_id TEXT NOT NULL,
+        npc_schema_hash TEXT NOT NULL,
+        signature_json TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        payload_bytes INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER NOT NULL,
+        hits INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_dialogue_cache_lru ON dialogue_cache_v1(last_used_at);
     `);
     this.ensurePlayerColumns();
     this.ensureChronicleColumns();
@@ -1143,6 +1176,139 @@ export class GseDatabase {
         .sort((a, b) => b.totalTokens - a.totalTokens || a.playerId.localeCompare(b.playerId)),
       blocks,
     };
+  }
+
+  // --- Dialogue cache (NPC micro-responder) ---
+  private rowToDialogueCache(row: Record<string, unknown>): DialogueCacheRow {
+    return {
+      cacheKey: String(row.cache_key),
+      scope: row.scope as DialogueCacheRow["scope"],
+      worldId: String(row.world_id),
+      caseId: row.case_id !== null && row.case_id !== undefined ? String(row.case_id) : null,
+      playerId: row.player_id !== null && row.player_id !== undefined ? String(row.player_id) : null,
+      npcId: String(row.npc_id),
+      npcSchemaHash: String(row.npc_schema_hash),
+      signatureJson: String(row.signature_json),
+      payloadJson: String(row.payload_json),
+      payloadBytes: Number(row.payload_bytes),
+      createdAt: Number(row.created_at),
+      lastUsedAt: Number(row.last_used_at),
+      hits: Number(row.hits),
+    };
+  }
+
+  getDialogueCacheEntry(cacheKey: string): DialogueCacheRow | null {
+    const row = this.db.prepare("SELECT * FROM dialogue_cache_v1 WHERE cache_key = ?").get(cacheKey) as Record<string, unknown> | undefined;
+    return row ? this.rowToDialogueCache(row) : null;
+  }
+
+  putDialogueCacheEntry(row: Omit<DialogueCacheRow, "createdAt" | "lastUsedAt" | "hits">): void {
+    const now = Date.now();
+    this.db.prepare(`
+      INSERT INTO dialogue_cache_v1 (
+        cache_key, scope, world_id, case_id, player_id, npc_id, npc_schema_hash,
+        signature_json, payload_json, payload_bytes, created_at, last_used_at, hits
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+      ON CONFLICT(cache_key) DO UPDATE SET
+        scope = excluded.scope,
+        world_id = excluded.world_id,
+        case_id = excluded.case_id,
+        player_id = excluded.player_id,
+        npc_id = excluded.npc_id,
+        npc_schema_hash = excluded.npc_schema_hash,
+        signature_json = excluded.signature_json,
+        payload_json = excluded.payload_json,
+        payload_bytes = excluded.payload_bytes,
+        created_at = excluded.created_at,
+        last_used_at = excluded.last_used_at,
+        hits = 0
+    `).run(
+      row.cacheKey,
+      row.scope,
+      row.worldId,
+      row.caseId,
+      row.playerId,
+      row.npcId,
+      row.npcSchemaHash,
+      row.signatureJson,
+      row.payloadJson,
+      row.payloadBytes,
+      now,
+      now,
+    );
+  }
+
+  touchDialogueCacheEntry(cacheKey: string, now = Date.now()): void {
+    this.db.prepare(
+      "UPDATE dialogue_cache_v1 SET hits = hits + 1, last_used_at = ? WHERE cache_key = ?",
+    ).run(now, cacheKey);
+  }
+
+  deleteDialogueCacheEntry(cacheKey: string): void {
+    this.db.prepare("DELETE FROM dialogue_cache_v1 WHERE cache_key = ?").run(cacheKey);
+  }
+
+  pruneDialogueCache(maxBytes: number, ttlHours: number, now = Date.now()): number {
+    let deleted = 0;
+    if (ttlHours > 0 && Number.isFinite(ttlHours)) {
+      const cutoff = now - ttlHours * 3_600_000;
+      const result = this.db.prepare(
+        "DELETE FROM dialogue_cache_v1 WHERE last_used_at < ?",
+      ).run(cutoff);
+      deleted += Number(result.changes ?? 0);
+    }
+    const totalRow = this.db.prepare(
+      "SELECT COALESCE(SUM(payload_bytes), 0) AS total FROM dialogue_cache_v1",
+    ).get() as Record<string, unknown> | undefined;
+    let total = Number(totalRow?.total ?? 0);
+    const oldestStmt = this.db.prepare(`
+      SELECT cache_key, payload_bytes FROM dialogue_cache_v1
+      ORDER BY last_used_at ASC, created_at ASC, cache_key ASC LIMIT 1
+    `);
+    const deleteStmt = this.db.prepare("DELETE FROM dialogue_cache_v1 WHERE cache_key = ?");
+    while (total > maxBytes) {
+      const oldest = oldestStmt.get() as Record<string, unknown> | undefined;
+      if (!oldest) break;
+      deleteStmt.run(String(oldest.cache_key));
+      total -= Number(oldest.payload_bytes);
+      deleted += 1;
+    }
+    return deleted;
+  }
+
+  dialogueCacheStats(): { entries: number; bytes: number } {
+    const row = this.db.prepare(
+      "SELECT COUNT(*) AS entries, COALESCE(SUM(payload_bytes), 0) AS bytes FROM dialogue_cache_v1",
+    ).get() as Record<string, unknown> | undefined;
+    return {
+      entries: Number(row?.entries ?? 0),
+      bytes: Number(row?.bytes ?? 0),
+    };
+  }
+
+  /** Delete cached dialogue whose NPC schema hash changed or whose NPC left the cast. */
+  reconcileDialogueCacheNpcSchemas(currentHashes: Record<string, string>): number {
+    const npcIds = Object.keys(currentHashes);
+    let deleted = 0;
+    const staleStmt = this.db.prepare(
+      "DELETE FROM dialogue_cache_v1 WHERE npc_id = ? AND npc_schema_hash != ?",
+    );
+    for (const npcId of npcIds) {
+      const result = staleStmt.run(npcId, currentHashes[npcId]!);
+      deleted += Number(result.changes ?? 0);
+    }
+    if (npcIds.length === 0) {
+      const result = this.db.prepare("DELETE FROM dialogue_cache_v1").run();
+      deleted += Number(result.changes ?? 0);
+    } else {
+      const placeholders = npcIds.map(() => "?").join(", ");
+      const result = this.db
+        .prepare(`DELETE FROM dialogue_cache_v1 WHERE npc_id NOT IN (${placeholders})`)
+        .run(...npcIds);
+      deleted += Number(result.changes ?? 0);
+    }
+    return deleted;
   }
 
   getEventBinding(scopeKey: string, bindingKey: string): { count: number; lastAt: number | null } {

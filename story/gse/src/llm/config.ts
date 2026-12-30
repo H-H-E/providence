@@ -9,6 +9,12 @@ export interface ModelSlotConfig {
   temperature?: number;
 }
 
+export interface DialogueCacheConfig {
+  enabled: boolean;   // GSE_DIALOGUE_CACHE; default true; "0" | "false" | "off" disables
+  ttlHours: number;   // GSE_DIALOGUE_CACHE_TTL_HOURS; default 0 (never expire)
+  maxBytes: number;   // GSE_DIALOGUE_CACHE_MAX_BYTES; default 3_758_096_384 (3.5 GiB)
+}
+
 export interface LlmConfig {
   macro: ModelSlotConfig;
   micro: ModelSlotConfig;
@@ -18,6 +24,7 @@ export interface LlmConfig {
   maxConcurrentResponders: number;
   microRefine: boolean;
   microRefineTemperature: number;
+  dialogueCache: DialogueCacheConfig;
 }
 
 function parseProvider(raw: string | undefined, fallback: ProviderKind): ProviderKind {
@@ -31,6 +38,15 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   const microProvider = parseProvider(env.GSE_MICRO_PROVIDER, "mock");
   const refineRaw = (env.GSE_MICRO_REFINE ?? "false").trim().toLowerCase();
   const microRefine = refineRaw !== "false" && refineRaw !== "0";
+  const cacheRaw = (env.GSE_DIALOGUE_CACHE ?? "true").trim().toLowerCase();
+  const dialogueCacheEnabled = cacheRaw !== "0" && cacheRaw !== "false" && cacheRaw !== "off";
+  const cacheTtlRaw = (env.GSE_DIALOGUE_CACHE_TTL_HOURS ?? "").trim();
+  const cacheTtlParsed = cacheTtlRaw === "" ? 0 : Number(cacheTtlRaw);
+  const dialogueCacheTtlHours = Number.isFinite(cacheTtlParsed) && cacheTtlParsed > 0 ? cacheTtlParsed : 0;
+  const cacheMaxRaw = (env.GSE_DIALOGUE_CACHE_MAX_BYTES ?? "").trim();
+  const cacheMaxParsed = cacheMaxRaw === "" ? 3_758_096_384 : Number(cacheMaxRaw);
+  const dialogueCacheMaxBytes =
+    Number.isFinite(cacheMaxParsed) && cacheMaxParsed >= 0 ? Math.floor(cacheMaxParsed) : 3_758_096_384;
 
   return {
     macro: {
@@ -57,5 +73,10 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
     maxConcurrentResponders: Math.max(1, Math.min(64, Number(env.GSE_MAX_RESPONDERS || 16))),
     microRefine,
     microRefineTemperature: Number(env.GSE_MICRO_REFINE_TEMP || 0.78),
+    dialogueCache: {
+      enabled: dialogueCacheEnabled,
+      ttlHours: dialogueCacheTtlHours,
+      maxBytes: dialogueCacheMaxBytes,
+    },
   };
 }

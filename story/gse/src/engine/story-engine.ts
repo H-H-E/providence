@@ -7,8 +7,14 @@ import type { CommandMessage, EventMessage, ModToGseMessage, GseToModMessage } f
 import { GseDatabase, type CaseRow, type NpcStateRow, type PlayerThreadRow } from "../memory/database.js";
 import { HybridRetriever } from "../memory/retriever.js";
 import { LlmBudgetError, LlmClient } from "../llm/provider.js";
-import { BoundsGuard } from "./bounds-guard.js";
+import { BoundsGuard, type GuardResult } from "./bounds-guard.js";
 import { CapabilityRegistry } from "./capability-registry.js";
+import {
+  DialogueCache,
+  buildDialogueCachePlan,
+  isCacheableResponderOutput,
+  neutralizeMicroContextForGlobal,
+} from "./dialogue-cache.js";
 import { irrelevantReason } from "./dialogue-guard.js";
 import { NpcLockManager, ResponderPool } from "./npc-lock.js";
 import { evaluatePredicate, type PredicateContext } from "./predicates.js";
@@ -32,7 +38,7 @@ interface TransitionOptions {
 
 export interface EngineAuditEntry {
   timestamp: number;
-  source: "deterministic" | "macro" | "micro" | "guard";
+  source: "deterministic" | "macro" | "micro" | "guard" | "cache";
   summary: string;
   rejected?: Array<{ kind: string; reason: string }>;
 }
@@ -220,6 +226,7 @@ export class StoryEngine {
   private readonly nodeMap: Map<string, PlotNode>;
   private readonly castMap: Map<string, CastMember>;
   private readonly zoneMap: Map<string, StoryPack["zones"][number]>;
+  private readonly dialogueCache: DialogueCache;
   private readonly sinks = new Set<CommandSink>();
   private readonly npcTurnTails = new Map<string, Promise<void>>();
   private readonly conversationTurns = new Map<string, { playerId: string; turns: number; lastAt: number }>();
@@ -246,6 +253,8 @@ export class StoryEngine {
     this.guard = new BoundsGuard(pack, db, this.capabilities);
     this.retriever = new HybridRetriever(db);
     this.responderPool = new ResponderPool(llm.config.maxConcurrentResponders);
+    this.dialogueCache = new DialogueCache(db, llm.config.dialogueCache);
+    this.dialogueCache.reconcileNpcSchemas(this.castMap.values());
     this.ensureInitialized();
   }
 
@@ -1829,68 +1838,104 @@ export class StoryEngine {
         conversationTurn: turnNumber,
         maxConversationTurns: maxTurns,
       };
-      let draft: NpcResponderOutput;
-      let source: "llm" | "mock";
-      try {
-        const result = await this.llm.runMicro(microContext, { playerId: player.playerId, caseId });
-        draft = result.output;
-        source = result.source;
-      } catch (err) {
-        if (err instanceof LlmBudgetError) {
-          this.llm.recordInteractorBlock();
-          this.closeDialogueDeterministically(
-            player,
-            actorId,
-            npcSpec,
-            lockKey,
-            "I haven't got more to say right now. Come back later.",
-            "interactor_budget",
-            npcState.mood,
-          );
-          return;
-        }
-        throw err;
-      }
-
       const beatBucket = `beat:${activeNodes[0]?.id ?? "free"}`;
       const maxPartyLevel = player.party.reduce((m, p) => Math.max(m, p.level), 0);
-      const review = await this.llm.reviewNpcActions(microContext, draft.proposedCommands, {
-        playerId: player.playerId,
-        caseId,
-      });
-      const hydrationRejected: typeof review.rejected = [];
-      const hydratedCommands = review.approved.flatMap((command) => {
-        const allowed =
-          command.capability === "cobblemon:heal_party"
-            ? topic === "heal"
-            : command.capability === "cobblemon:start_trainer_battle"
-              ? ["challenge", "battle"].includes(topic)
-              : command.capability === "shop:open_shop"
-                ? Boolean(npcSpec.shopId)
-                : ["core:item_grant", "econ:get_balance", "econ:grant_currency", "econ:charge_currency", "shop:set_discount", "shop:sync_catalog"].includes(command.capability);
-        const hydrated = allowed ? hydrateNpcCommands(npcSpec, player, [command]) : [];
-        if (hydrated.length === 0) {
-          hydrationRejected.push({ kind: "command", item: command, reason: "This NPC cannot perform that action." });
-        }
-        return hydrated;
-      });
-      const guarded = this.guard.validate({
-        beatBucket,
-        playerId: player.playerId,
-        caseId,
-        maxPartyLevel: maxPartyLevel || undefined,
-        partyStatus,
-        activeNodes,
-        deltas: draft.stateDeltas,
-        commands: hydratedCommands,
-      });
-      const rejected = [...review.rejected, ...hydrationRejected, ...guarded.rejected];
-      const output = rejected.length > 0
-        ? await this.llm.respondToActionFeedback(microContext, draft, rejected, guarded.approvedCommands, {
+      const cachePlan = this.dialogueCache.enabled(this.llm.config.micro.provider)
+        ? buildDialogueCachePlan(microContext, {
+            worldId: this.worldId,
+            caseId: caseId ?? null,
             playerId: player.playerId,
-            caseId,
           })
-        : draft;
+        : null;
+      const cachedOutput = cachePlan ? this.dialogueCache.lookup(cachePlan) : null;
+      let source: "llm" | "mock" | "cache";
+      let output: NpcResponderOutput;
+      let guarded: GuardResult;
+      let rejected: Array<{ kind: string; item: unknown; reason: string }>;
+
+      if (cachedOutput) {
+        // D27 hit path: cached output is pure dialogue (no commands/deltas), so skip
+        // the provider, review, hydration and feedback; guards still return an empty shape.
+        output = cachedOutput;
+        source = "cache";
+        guarded = this.guard.validate({
+          beatBucket,
+          playerId: player.playerId,
+          caseId,
+          maxPartyLevel: maxPartyLevel || undefined,
+          partyStatus,
+          activeNodes,
+          deltas: [],
+          commands: [],
+        });
+        rejected = [];
+      } else {
+        let draft: NpcResponderOutput;
+        try {
+          const result = await this.llm.runMicro(
+            cachePlan?.scope === "global" ? neutralizeMicroContextForGlobal(microContext) : microContext,
+            { playerId: player.playerId, caseId },
+          );
+          draft = result.output;
+          source = result.source;
+        } catch (err) {
+          if (err instanceof LlmBudgetError) {
+            this.llm.recordInteractorBlock();
+            this.closeDialogueDeterministically(
+              player,
+              actorId,
+              npcSpec,
+              lockKey,
+              "I haven't got more to say right now. Come back later.",
+              "interactor_budget",
+              npcState.mood,
+            );
+            return;
+          }
+          throw err;
+        }
+
+        const review = await this.llm.reviewNpcActions(microContext, draft.proposedCommands, {
+          playerId: player.playerId,
+          caseId,
+        });
+        const hydrationRejected: typeof review.rejected = [];
+        const hydratedCommands = review.approved.flatMap((command) => {
+          const allowed =
+            command.capability === "cobblemon:heal_party"
+              ? topic === "heal"
+              : command.capability === "cobblemon:start_trainer_battle"
+                ? ["challenge", "battle"].includes(topic)
+                : command.capability === "shop:open_shop"
+                  ? Boolean(npcSpec.shopId)
+                  : ["core:item_grant", "econ:get_balance", "econ:grant_currency", "econ:charge_currency", "shop:set_discount", "shop:sync_catalog"].includes(command.capability);
+          const hydrated = allowed ? hydrateNpcCommands(npcSpec, player, [command]) : [];
+          if (hydrated.length === 0) {
+            hydrationRejected.push({ kind: "command", item: command, reason: "This NPC cannot perform that action." });
+          }
+          return hydrated;
+        });
+        guarded = this.guard.validate({
+          beatBucket,
+          playerId: player.playerId,
+          caseId,
+          maxPartyLevel: maxPartyLevel || undefined,
+          partyStatus,
+          activeNodes,
+          deltas: draft.stateDeltas,
+          commands: hydratedCommands,
+        });
+        rejected = [...review.rejected, ...hydrationRejected, ...guarded.rejected];
+        output = rejected.length > 0
+          ? await this.llm.respondToActionFeedback(microContext, draft, rejected, guarded.approvedCommands, {
+              playerId: player.playerId,
+              caseId,
+            })
+          : draft;
+        if (cachePlan && source === "llm" && isCacheableResponderOutput(output, rejected.length)) {
+          this.dialogueCache.store(cachePlan, output);
+        }
+      }
 
       this.db.transaction(() => {
         if (!rejected.some((r) => r.kind === "command")) {
@@ -1907,7 +1952,7 @@ export class StoryEngine {
 
       this.audit({
         timestamp: Date.now(),
-        source: "micro",
+        source: source === "cache" ? "cache" : "micro",
         summary: `[${source}] ${actorId} <-> ${player.name}: "${output.spokenText.slice(0, 72)}"`,
         rejected: rejected.map((r) => ({ kind: r.kind, reason: r.reason })),
       });
@@ -2508,6 +2553,7 @@ export class StoryEngine {
       stagedNpcs: this.lastNpcCount,
       emergentKeys: this.db.countEmergentKeys(),
       responderActive: this.responderPool.activeCount,
+      dialogueCache: this.dialogueCache.stats(this.llm.config.micro.provider),
       llmUsage: this.llm.usageToday(),
       auditTail: this.auditLog.slice(-10),
     };
