@@ -29,6 +29,7 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | codecraft3r | Decision | Cache NPC micro-dialogue replies in SQLite both globally (player-neutral greetings and standalone farewells) and per-player, keyed by "when to regen" data from every exposed context interface; regenerate only when that data changes (the same cached entry may be served twice), cache pure-dialogue turns only (no proposed commands or state deltas) so side effects never replay, keep mock uncached, and make it on by default for live micro; eviction is long-lived and size-driven under ~3.5 GB of text rather than time-driven. [NPC dialogue cache plan](../story/docs/NPC-DIALOGUE-CACHE-PLAN.md) |
 | 2026-12-29 | codecraft3r | Direction | Apply the inkwell creative-writing skill's dialogue craft floor to the Story micro responder prompts: a voice card from persona, speech style and voice cue; dialogue as action; no lore dumps, clichés or bot openers; and a line-edit refine pass, so NPCs make good dialogue. [Micro prompts](../story/gse/src/llm/prompts.ts) |
 | 2026-12-29 | codecraft3r | Decision | Let selected NPCs run parallel conversation instances per player so a scene can have an NPC start conversations itself (`core:npc_engage`) and several players can talk to one NPC at once; NPCs stay single-conversation by default, and the builder exposes `cast[].conversationMode` and `core:npc_engage`. [Multi-player scenes](../story/README.md#multi-player-scenes) |
+| 2026-12-29 | codecraft3r | Decision | NPC Pokémon grants and trades are deterministic and player-driven: when `cobblemon:give_pokemon` targets a full party, the player picks which Pokémon to swap out (moved to the PC), and NPC Pokémon trades use a `trade` dialogue intent and `cobblemon:trade_pokemon` capability where the player chooses the offered party Pokémon. [Cobblemon capabilities](../story/README.md#cobblemon-story-additions) |
 
 ## Architecture and modpacks
 
@@ -41,6 +42,7 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | codecraft3r | Direction | Keep story systems generic across modded Minecraft — do not require or limit the mod to Cobblemon. Add optional bridges for other mods (Create, AE2, Iron's Spells, Ars Nouveau, Mekanism, Farmer's Delight, Waystones) plus KubeJS custom recipes, shop/NPC shopkeepers and balance audit tools for the builder toolset. |
 | 2026-12-29 | codecraft3r | Decision | Restore the shops/economy/NPC shopkeeper layer dropped during the restructure, case-scoped and budgeted; the builder toolset also carries balance audit tooling. [Additive plan](../story/docs/ADDITIVE-STORY-PLAN.md) |
 | 2026-12-29 | codecraft3r | Decision | The additive roadmap supersedes the council-era docs/ROADMAP.md draft for Story. Merge resolution 2026-12-29: keep the additive roadmap at docs/ROADMAP.md, leave H-H-E's council draft in history at `9edf7ce`, and reconcile README/CONTRIBUTING with the additive model. [Roadmap](ROADMAP.md) |
+| 2026-12-29 | codecraft3r | Decision | Use RCTAPI (`rctapi`) for Cobblemon trainer battle AI and gimmicks; it can be required whenever Cobblemon is present, while the base mod still loads without Cobblemon or RCTAPI. [Cobblemon capabilities](../story/README.md#cobblemon-story-additions) |
 
 ## Developer experience and collaboration
 
@@ -60,6 +62,7 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | codecraft3r | Decision | Drop Storylet Studio from the builder: canonical story source stays the existing GSE pack schema in modular YAML. Storylet remains only for the sandbox experiments. A new small modular starter pack is the builder's default project; `wayhouse.yaml` stays the untouched legacy single-file pack (`leads.yaml` modular loader + `builder import` added). [Builder plan](../story/docs/BUILDER-PLAN.md) |
 | 2026-12-29 | codecraft3r | Decision | Builder mutations are two-step hash-checked change sets (propose with diff → explicit apply); the full balance pass reports findings + stable-ID proposed numeric diffs, reading authored project data, dev-instance mod jars and operator exports, and applies only on explicit confirmation. [Builder plan](../story/docs/BUILDER-PLAN.md) |
 | 2026-12-29 | codecraft3r | Direction | Document the builder further under `docs/builder/`: `docs/builder/usage.md` is the getting-started guide linked from the README, with room for deeper pages beside it. [Getting started](builder/usage.md) |
+| 2026-12-29 | codecraft3r | Request | After updating builder tools for new capabilities, keep the locally installed builder copy identical to the upstream tools. |
 
 ## History
 

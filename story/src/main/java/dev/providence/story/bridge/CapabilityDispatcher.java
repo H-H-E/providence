@@ -7,6 +7,7 @@ import dev.providence.story.network.Payloads;
 import dev.providence.story.npc.NpcManager;
 import dev.providence.story.npc.StoryNpcEntity;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -17,6 +18,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.*;
@@ -64,7 +66,7 @@ public final class CapabilityDispatcher {
                     Map.of("text", "string", "tone", "string?"),
                     List.of("core", "world")),
             new CapabilityHandler.Descriptor("core:item_grant", "Grant a bounded item stack to a player.",
-                    Map.of("playerId", "string", "itemId", "string", "count", "number"),
+                    Map.of("playerId", "string", "itemId", "string", "count", "number", "displayName", "string?", "lore", "string[]?"),
                     List.of("core", "reward"))
     );
 
@@ -454,7 +456,20 @@ public final class CapabilityDispatcher {
         if (rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) {
             return CapabilityHandler.CommandResult.failure("Unknown item: " + itemId);
         }
-        p.getInventory().add(new ItemStack(BuiltInRegistries.ITEM.get(rl), count));
+        // Apply optional custom name/lore from the authored pack action.
+        ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(rl), count);
+        if (params.has("displayName") && !params.get("displayName").isJsonNull()) {
+            String name = params.get("displayName").getAsString().trim();
+            if (!name.isEmpty()) stack.set(DataComponents.CUSTOM_NAME, Component.literal(name));
+        }
+        if (params.has("lore") && params.get("lore").isJsonArray()) {
+            List<Component> lines = new ArrayList<>();
+            for (JsonElement el : params.getAsJsonArray("lore")) {
+                if (el.isJsonPrimitive() && lines.size() < 12) lines.add(Component.literal(el.getAsString()));
+            }
+            if (!lines.isEmpty()) stack.set(DataComponents.LORE, new ItemLore(lines));
+        }
+        p.getInventory().add(stack);
         return CapabilityHandler.CommandResult.success(new JsonObject());
     }
 

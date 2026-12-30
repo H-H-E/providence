@@ -209,6 +209,9 @@ export const TrainerRosterSlotSchema = z.object({
   moves: z.array(z.string()).max(4).optional(),
   shiny: z.boolean().optional(),
   aspects: z.array(z.string()).optional(),
+  heldItem: z.string().min(1).optional(),
+  /** Convenience mega form hint: true → "mega", "x" → "mega_x", "y" → "mega_y" aspect. */
+  mega: z.union([z.literal(true), z.literal("x"), z.literal("y")]).optional(),
 });
 
 export const TrainerProfileSchema = z.object({

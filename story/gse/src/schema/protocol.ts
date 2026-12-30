@@ -280,7 +280,7 @@ export const CORE_CAPABILITIES: CapabilityDescriptor[] = [
   {
     id: "core:item_grant",
     description: "Grant a bounded item stack to a player's inventory.",
-    parameters: { playerId: "string", itemId: "string", count: "number" },
+    parameters: { playerId: "string", itemId: "string", count: "number", displayName: "string?", lore: "string[]?" },
     tags: ["core", "reward"],
   },
   {

@@ -22,6 +22,15 @@ versionRange="[1.8.4,2)"
 ordering="AFTER"
 side="BOTH"
 
+# Required at runtime whenever cobblemon is loaded (Providence's Cobblemon bridge uses RCTAPI's
+# trainer/battle AI and gimmick support); the base mod still loads without either.
+[[dependencies.providence_story]]
+modId="rctapi"
+type="optional"
+versionRange="[0.16,1)"
+ordering="AFTER"
+side="BOTH"
+
 [[dependencies.providence_story]]
 modId="cobbledollars"
 type="optional"

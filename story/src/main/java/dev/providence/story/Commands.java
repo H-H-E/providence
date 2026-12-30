@@ -10,6 +10,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.providence.story.bridge.CapabilityDispatcher;
+import dev.providence.story.bridge.PendingChoices;
 import dev.providence.story.network.Payloads;
 import dev.providence.story.npc.StoryNpcEntity;
 import net.minecraft.commands.CommandSourceStack;
@@ -163,12 +164,16 @@ final class Commands {
                             var rt = current.get();
                             if (rt == null) return 0;
                             String actorId = StringArgumentType.getString(c, "actorId");
-                            DialogueTarget target = validateDialogueTarget(p, rt, actorId);
-                            if (target.error() != null) return reply(c.getSource(), target.error());
                             String choiceId = StringArgumentType.getString(c, "choiceId");
                             if (!InboundDialogueGuard.validChoiceId(choiceId)) {
                                 return reply(c.getSource(), "Invalid dialogue choice.");
                             }
+                            if (PendingChoices.isPendingActor(p.getUUID(), actorId)) {
+                                PendingChoices.handleChoice(p, actorId, choiceId);
+                                return reply(c.getSource(), "Choice recorded.");
+                            }
+                            DialogueTarget target = validateDialogueTarget(p, rt, actorId);
+                            if (target.error() != null) return reply(c.getSource(), target.error());
                             if (!rt.inboundDialogue.allow(p.getUUID())) {
                                 return reply(c.getSource(), "Slow down — too many dialogue actions. Try again in a moment.");
                             }

@@ -59,6 +59,7 @@ export function validateModelPolicyParams(
     ...Object.keys(rules?.enums ?? {}),
     ...Object.keys(rules?.ranges ?? {}),
     ...Object.keys(rules?.patterns ?? {}),
+    ...(rules?.extraKnown ?? []),
   ]);
 
   const normalized: Record<string, PolicyPrimitive> = {};

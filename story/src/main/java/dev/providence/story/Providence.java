@@ -7,6 +7,8 @@ import dev.providence.story.bridge.CapabilityDispatcher;
 import dev.providence.story.bridge.CapabilityHandler;
 import dev.providence.story.bridge.GseClient;
 import dev.providence.story.bridge.MapSettingsManager;
+import dev.providence.story.bridge.PendingChoices;
+import dev.providence.story.bridge.PlayerJoinAware;
 import dev.providence.story.bridge.ZoneManager;
 import dev.providence.story.compat.ae2.Ae2Hook;
 import dev.providence.story.compat.ars.ArsHook;
@@ -96,6 +98,7 @@ public final class Providence {
         public final InboundDialogueGuard inboundDialogue = new InboundDialogueGuard();
         public final boolean cobblemonLoaded;
         private final List<AutoCloseable> closeables = new ArrayList<>();
+        private final List<PlayerJoinAware> joinAware = new ArrayList<>();
 
         Runtime(MinecraftServer server, Config config) {
             this.server = server;
@@ -129,7 +132,19 @@ public final class Providence {
             bridge.ifPresent(handler -> {
                 dispatcher.addExtension(handler);
                 if (handler instanceof AutoCloseable ac) closeables.add(ac);
+                if (handler instanceof PlayerJoinAware pja) joinAware.add(pja);
             });
+        }
+
+        /** Lets optional bridges resume persisted per-player prompts after login/relog. */
+        void resumePlayer(ServerPlayer player) {
+            for (PlayerJoinAware pja : joinAware) {
+                try {
+                    pja.onPlayerJoin(player);
+                } catch (RuntimeException ex) {
+                    LOG.warn("Failed to resume player-bound bridge state for {}: {}", player.getUUID(), ex.toString());
+                }
+            }
         }
 
         private JsonObject buildHello() {
@@ -323,6 +338,7 @@ public final class Providence {
             active.client.enroll(p.getUUID().toString());
             active.client.sendEvent("player.join", p.getUUID().toString(), p.getGameProfile().getName(),
                     active.zones.zoneAt(p), null, List.of(), new JsonObject());
+            active.resumePlayer(p);
         }
     }
 
@@ -501,6 +517,17 @@ public final class Providence {
         String kind = reply.kind();
         if (!InboundDialogueGuard.validActorId(actorId)) return;
         if (!"close".equals(kind) && !"choice".equals(kind) && !"free_text".equals(kind)) return;
+
+        // Bridge-owned deterministic prompts (party swap / NPC trade) never reach the GSE or an LLM.
+        if (PendingChoices.isPendingActor(player.getUUID(), actorId)) {
+            if ("choice".equals(kind)) {
+                if (!InboundDialogueGuard.validChoiceId(reply.choiceId())) return;
+                PendingChoices.handleChoice(player, actorId, reply.choiceId());
+            } else if ("close".equals(kind)) {
+                PendingChoices.handleClose(player, actorId);
+            }
+            return;
+        }
 
         StoryNpcEntity source = rt.npcs.find(actorId);
         if ("close".equals(kind)) {

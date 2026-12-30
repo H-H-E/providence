@@ -26,6 +26,7 @@ export type DirectorTopic =
   | "heal"
   | "battle"
   | "challenge"
+  | "trade"
   | "help"
   | "goodbye"
   | "ask_clue"
