@@ -2,6 +2,10 @@
 
 Original Providence 1.1 is the default. Its build, saves, /pv commands and campaign remain independent. This optional add-on adapts five parts of John's GSE work from john/gse at ff2d0aa. It has a separate mod ID, /pvs commands and one SQLite database per world. Installing it adds a parallel scenario. It does not import existing council progress.
 
+## Optional campaign experiments
+
+[Replay the four-player expeditions](gse/expeditions/README.md) for Create, Cobblemon and Ars Nouveau. This separate operator CLI supports AMI item discovery, a generated KubeJS event feed, dependency checks and conditional scenes. The shipped council remains unchanged.
+
 ## Run the example
 
 From story/gse with Node 24 and pnpm, run

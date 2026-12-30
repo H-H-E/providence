@@ -18,6 +18,7 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | --- | --- | --- | --- |
 | 2026-12-29 | H-H-E | Decision | Keep original Providence as the default. After testing, bring five parts of John's engine into the optional add-on. These are NPCs, memory, AI direction, player UI and Cobblemon support. Preserve the original campaign and economy. [Integration](../README.md#what-we-kept-from-johns-engine) |
 | 2026-12-29 | H-H-E | Direction | Prioritize modpack flexibility for the next release. Give the LLM a configuration and let it adapt the campaign to each pack. Demonstrate distinct stories across very different packs using the same engine. [Roadmap](ROADMAP.md) |
+| 2026-12-29 | H-H-E | Request | Prototype pack discovery, gameplay events, multiplayer dependency checks and conditional storytelling on a separate branch. Compare four-player Create, Cobblemon and Ars Nouveau campaigns with the assisting agent directing. [Expeditions](../story/gse/expeditions/README.md) |
 | 2026-12-29 | H-H-E | Direction | Build for Minecraft Java 1.21.1 on NeoForge. Verify Create and Cobblemon compatibility with playable scenarios. [Test profiles](TESTING.md) |
 
 ## Developer experience and collaboration

@@ -1,0 +1,85 @@
+plan:
+  title: The Thirteenth Shift
+  witness: Foreman
+  roles:
+    inez: Recover lost wages
+    bo: Clear the apprentice
+    kit: Keep the line open
+    sam: Bring the night crew home
+  cards:
+    - id: ledger
+      role: inez
+      kind: offer
+      target: minecraft:paper
+      scene: Inez finds thirteen shifts billed for twelve crews. Someone has been
+        paying an empty train.
+      change: 1
+    - id: gear
+      role: bo
+      kind: craft
+      target: create:cogwheel
+      scene: Bo cuts a replacement gear. The old one fits a freight winch, not the
+        broken passenger lift.
+      change: 1
+    - id: link
+      role: kit
+      kind: craft
+      target: create:shaft
+      alternatives:
+        - kind: offer
+          target: minecraft:iron_ingot
+          scene: Kit matches a bent iron sample with the freight winch in the foreman's book. The ore trains stole the passenger shift.
+      scene: The foreman opens the service book. Kit matches the extra shift to the
+        winch hauling ore during passenger hours.
+      needs:
+        - gear
+        - ledger
+      trust: 2
+    - id: strike
+      role: sam
+      kind: offer
+      target: minecraft:redstone
+      scene: Sam calls a stoppage. The crew walks home along the empty line. At
+        sunrise the company owes them thirteen shifts.
+      needs:
+        - link
+      change: -2
+      ending: true
+    - id: bypass
+      role: sam
+      kind: offer
+      target: minecraft:rail
+      scene: Sam opens the freight siding to passengers. Everyone rides home, but the
+        extra shift stays off the books.
+      needs:
+        - link
+      change: 1
+      ending: true
+enabled:
+  - inez offer minecraft:paper
+  - bo craft create:cogwheel
+  - kit craft create:shaft
+  - kit offer minecraft:iron_ingot
+  - sam offer minecraft:redstone
+  - sam offer minecraft:rail
+fixture:
+  items:
+    - id: create:cogwheel
+    - id: create:shaft
+    - id: minecraft:iron_ingot
+    - id: minecraft:paper
+    - id: minecraft:rail
+    - id: minecraft:redstone
+events:
+  - role: bo
+    kind: craft
+    target: create:cogwheel
+  - role: inez
+    kind: offer
+    target: minecraft:paper
+  - role: kit
+    kind: craft
+    target: create:shaft
+  - role: sam
+    kind: offer
+    target: minecraft:redstone

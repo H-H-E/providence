@@ -1,0 +1,16 @@
+{
+  "title": "The Orchard of Borrowed Days",
+  "outcomes": [
+    "burn",
+    "pay"
+  ],
+  "history": [
+    "bo · Bo finishes the orchard rite. The apples ripen overnight. His mother forgets his name. (Archivist trust 1)",
+    "kit · Kit finds one blank page for each harvest. The oldest bears the seal of the family of Inez. (Archivist trust 2)",
+    "inez · Inez admits her family promised the village a perpetual harvest. The archivist gives Sam the original oath. (Archivist trust 3)",
+    "sam · Sam copies the oath with a clause allowing a willing substitute. (Archivist trust 4)",
+    "bo · Bo offers his own memories. His mother knows him again. He asks her which road leads home. (Archivist trust 4)"
+  ],
+  "ending": "pay",
+  "available": []
+}

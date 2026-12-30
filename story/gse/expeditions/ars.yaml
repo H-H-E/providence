@@ -1,0 +1,93 @@
+plan:
+  title: The Orchard of Borrowed Days
+  witness: Archivist
+  roles:
+    inez: Undo a family oath
+    bo: Harvest before frost
+    kit: Trace missing memories
+    sam: Protect the archive
+  cards:
+    - id: growth
+      role: bo
+      kind: ritual
+      target: ars_nouveau:ritual_fertility
+      scene: Bo finishes the orchard rite. The apples ripen overnight. His mother
+        forgets his name.
+      change: 1
+    - id: record
+      role: kit
+      kind: offer
+      target: minecraft:book
+      scene: Kit finds one blank page for each harvest. The oldest bears the seal of
+        the family of Inez.
+      needs:
+        - growth
+      change: 1
+    - id: oath
+      role: inez
+      kind: offer
+      target: minecraft:amethyst_shard
+      scene: Inez admits her family promised the village a perpetual harvest. The
+        archivist gives Sam the original oath.
+      needs:
+        - record
+      trust: 2
+      change: 1
+    - id: burn
+      role: sam
+      kind: offer
+      target: minecraft:flint_and_steel
+      scene: Sam burns the oath. The orchard dies. Bo hears his name from across the
+        kitchen.
+      needs:
+        - oath
+      change: -3
+      ending: true
+    - id: renew
+      role: sam
+      kind: offer
+      target: minecraft:paper
+      scene: Sam copies the oath with a clause allowing a willing substitute.
+      needs:
+        - oath
+      change: 1
+    - id: pay
+      role: bo
+      kind: offer
+      target: minecraft:apple
+      scene: Bo offers his own memories. His mother knows him again. He asks her which
+        road leads home.
+      needs:
+        - renew
+      trust: 4
+      ending: true
+enabled:
+  - bo ritual ars_nouveau:ritual_fertility
+  - kit offer minecraft:book
+  - inez offer minecraft:amethyst_shard
+  - sam offer minecraft:flint_and_steel
+  - sam offer minecraft:paper
+  - bo offer minecraft:apple
+fixture:
+  items:
+    - id: minecraft:amethyst_shard
+    - id: minecraft:apple
+    - id: minecraft:book
+    - id: minecraft:flint_and_steel
+    - id: minecraft:paper
+events:
+  - role: bo
+    kind: ritual
+    target: ars_nouveau:ritual_fertility
+  - role: kit
+    kind: offer
+    target: minecraft:book
+  - role: inez
+    kind: offer
+    target: minecraft:amethyst_shard
+  - role: sam
+    kind: offer
+    target: minecraft:paper
+  - role: bo
+    kind: offer
+    target: minecraft:apple
