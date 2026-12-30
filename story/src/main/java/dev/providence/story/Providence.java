@@ -22,6 +22,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -29,8 +30,13 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
+import net.neoforged.neoforge.event.entity.player.CanPlayerSleepEvent;
+import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -292,6 +298,92 @@ public final class Providence {
         payload.addProperty("count", crafted.getCount());
         active.client.sendEvent("core:item_crafted", p.getUUID().toString(), p.getGameProfile().getName(),
                 active.zones.zoneAt(p), null, List.of(), payload);
+    }
+
+    @SubscribeEvent public void onItemSmelted(PlayerEvent.ItemSmeltedEvent e) {
+        if (active == null || !(e.getEntity() instanceof ServerPlayer p)) return;
+        ItemStack smelted = e.getSmelting();
+        if (smelted.isEmpty()) return;
+        JsonObject payload = new JsonObject();
+        payload.addProperty("itemId", BuiltInRegistries.ITEM.getKey(smelted.getItem()).toString());
+        payload.addProperty("count", smelted.getCount());
+        active.client.sendEvent("core:item_smelted", p.getUUID().toString(), p.getGameProfile().getName(),
+                active.zones.zoneAt(p), null, List.of(), payload);
+    }
+
+    @SubscribeEvent public void onBlockPlaced(BlockEvent.EntityPlaceEvent e) {
+        if (active == null || !(e.getEntity() instanceof ServerPlayer p)) return;
+        BlockState placed = e.getPlacedBlock();
+        if (placed == null || placed.isAir()) return;
+        JsonObject payload = new JsonObject();
+        payload.addProperty("blockId", BuiltInRegistries.BLOCK.getKey(placed.getBlock()).toString());
+        payload.addProperty("dimension", p.level().dimension().location().toString());
+        active.client.sendEvent("core:block_placed", p.getUUID().toString(), p.getGameProfile().getName(),
+                active.zones.zoneAt(p), null, List.of(), payload);
+    }
+
+    @SubscribeEvent public void onBlockBroken(BlockEvent.BreakEvent e) {
+        if (active == null || !(e.getPlayer() instanceof ServerPlayer p)) return;
+        BlockState broken = e.getState();
+        if (broken.isAir()) return;
+        JsonObject payload = new JsonObject();
+        payload.addProperty("blockId", BuiltInRegistries.BLOCK.getKey(broken.getBlock()).toString());
+        payload.addProperty("dimension", p.level().dimension().location().toString());
+        active.client.sendEvent("core:block_broken", p.getUUID().toString(), p.getGameProfile().getName(),
+                active.zones.zoneAt(p), null, List.of(), payload);
+    }
+
+    @SubscribeEvent public void onEntityKilled(LivingDeathEvent e) {
+        if (active == null || !(e.getSource().getEntity() instanceof ServerPlayer p)) return;
+        JsonObject payload = new JsonObject();
+        payload.addProperty("entityId", BuiltInRegistries.ENTITY_TYPE.getKey(e.getEntity().getType()).toString());
+        ItemStack weapon = e.getSource().getWeaponItem();
+        if (weapon != null && !weapon.isEmpty()) {
+            payload.addProperty("weaponItemId", BuiltInRegistries.ITEM.getKey(weapon.getItem()).toString());
+        }
+        active.client.sendEvent("core:entity_killed", p.getUUID().toString(), p.getGameProfile().getName(),
+                active.zones.zoneAt(p), null, List.of(), payload);
+    }
+
+    @SubscribeEvent public void onItemPickedUp(ItemEntityPickupEvent.Post e) {
+        if (active == null || !(e.getPlayer() instanceof ServerPlayer p)) return;
+        ItemStack picked = e.getOriginalStack();
+        if (picked.isEmpty()) return;
+        JsonObject payload = new JsonObject();
+        payload.addProperty("itemId", BuiltInRegistries.ITEM.getKey(picked.getItem()).toString());
+        payload.addProperty("count", picked.getCount());
+        active.client.sendEvent("core:item_picked_up", p.getUUID().toString(), p.getGameProfile().getName(),
+                active.zones.zoneAt(p), null, List.of(), payload);
+    }
+
+    @SubscribeEvent public void onItemConsumed(LivingEntityUseItemEvent.Finish e) {
+        if (active == null || !(e.getEntity() instanceof ServerPlayer p)) return;
+        ItemStack item = e.getItem();
+        if (item.isEmpty()) return;
+        JsonObject payload = new JsonObject();
+        payload.addProperty("itemId", BuiltInRegistries.ITEM.getKey(item.getItem()).toString());
+        payload.addProperty("count", item.getCount());
+        active.client.sendEvent("core:item_consumed", p.getUUID().toString(), p.getGameProfile().getName(),
+                active.zones.zoneAt(p), null, List.of(), payload);
+    }
+
+    @SubscribeEvent public void onDimensionEntered(PlayerEvent.PlayerChangedDimensionEvent e) {
+        if (active == null || !(e.getEntity() instanceof ServerPlayer p)) return;
+        JsonObject payload = new JsonObject();
+        payload.addProperty("from", e.getFrom().location().toString());
+        payload.addProperty("to", e.getTo().location().toString());
+        active.client.sendEvent("core:dimension_entered", p.getUUID().toString(), p.getGameProfile().getName(),
+                active.zones.zoneAt(p), null, List.of(), payload);
+    }
+
+    @SubscribeEvent public void onPlayerSlept(CanPlayerSleepEvent e) {
+        if (active == null || e.getProblem() != null) return;
+        ServerPlayer p = e.getEntity();
+        String zoneId = active.zones.zoneAt(p);
+        JsonObject payload = new JsonObject();
+        if (zoneId != null) payload.addProperty("zoneId", zoneId);
+        active.client.sendEvent("core:player_slept", p.getUUID().toString(), p.getGameProfile().getName(),
+                zoneId, null, List.of(), payload);
     }
 
     public static void handleNpcShopOpen(ServerPlayer player, StoryNpcEntity npc) {

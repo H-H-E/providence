@@ -38,7 +38,9 @@ public final class ShopManager implements CapabilityHandler {
             new Descriptor("shop:sync_catalog", "Sync compiled shop catalog and per-player unlock flags.",
                     Map.of("playerId", "string?", "currency", "object", "shops", "array"), List.of("shop", "ui")),
             new Descriptor("shop:open_shop", "Open the GUI shop screen for a player.",
-                    Map.of("playerId", "string", "shopId", "string", "actorId", "string?", "shopkeeperName", "string?"), List.of("shop", "ui")),
+                    Map.of("playerId", "string", "shopId", "string", "actorId", "string?", "shopkeeperName", "string?"), List.of("shop", "ui"),
+                    "- shop:open_shop({playerId}) — emit NOW if the player wants to buy, sell, browse, or stock up",
+                    List.of("npc:shop")),
             new Descriptor("shop:set_discount", "Apply a bounded temporary price multiplier to a shop.",
                     Map.of("shopId", "string", "multiplier", "number"), List.of("shop", "economy"))
     );

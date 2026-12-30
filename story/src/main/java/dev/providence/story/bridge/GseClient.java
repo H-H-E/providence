@@ -268,6 +268,14 @@ public final class GseClient implements AutoCloseable {
             JsonArray tags = new JsonArray();
             for (String t : d.tags()) tags.add(t);
             c.add("tags", tags);
+            if (d.whenToUse() != null && !d.whenToUse().isBlank()) {
+                c.addProperty("whenToUse", d.whenToUse());
+            }
+            if (d.requires() != null && !d.requires().isEmpty()) {
+                JsonArray req = new JsonArray();
+                for (String r : d.requires()) req.add(r);
+                c.add("requires", req);
+            }
             caps.add(c);
         }
         hello.add("capabilities", caps);

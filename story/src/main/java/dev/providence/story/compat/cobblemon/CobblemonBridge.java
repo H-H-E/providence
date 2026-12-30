@@ -84,19 +84,25 @@ public final class CobblemonBridge implements CapabilityHandler, AutoCloseable {
     private static final List<Descriptor> DESCRIPTORS = List.of(
             new Descriptor("cobblemon:spawn_pokemon", "Spawn a tagged wild/story Pokémon in a zone.",
                     Map.of("zoneId", "string", "species", "string", "level", "number", "storyTag", "string?", "shiny", "boolean?"),
-                    List.of("cobblemon", "world")),
+                    List.of("cobblemon", "world"),
+                    "- cobblemon:spawn_pokemon({species, level, zoneId}) — emit NOW if the scene calls for a wild or story Pokémon to appear nearby",
+                    List.of()),
             new Descriptor("cobblemon:apply_spawn_rules", "Apply live per-zone Cobblemon wild spawn rules (safe zones, level bounds, species filters/weights).",
                     Map.of("enabled", "boolean", "globalLevelCap", "number?", "zoneRules", "array"),
                     List.of("cobblemon", "map")),
             new Descriptor("cobblemon:start_trainer_battle", "Start a dynamically scaled Cobblemon battle against a StoryNpcEntity.",
                     Map.of("playerId", "string", "actorId", "string", "scalingMode", "string?", "levelOffset", "number?", "baseLevel", "number?", "roster", "array"),
-                    List.of("cobblemon", "battle")),
+                    List.of("cobblemon", "battle"),
+                    "- cobblemon:start_trainer_battle({playerId}) — emit NOW if the player asks or agrees to battle/fight this NPC",
+                    List.of("party:nonempty", "npc:trainerProfile")),
             new Descriptor("cobblemon:inspect_party", "Read a player's active Pokémon party and Pokédex milestones.",
                     Map.of("playerId", "string"),
                     List.of("cobblemon", "query")),
             new Descriptor("cobblemon:heal_party", "Fully heal a player's active Pokémon party.",
                     Map.of("playerId", "string"),
-                    List.of("cobblemon", "utility"))
+                    List.of("cobblemon", "utility"),
+                    "- cobblemon:heal_party({playerId}) — emit NOW if the player asks to heal or rest their Pokémon",
+                    List.of("party:nonempty"))
     );
 
     private static final List<String> EVENT_TYPES = List.of(

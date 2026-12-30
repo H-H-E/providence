@@ -69,6 +69,8 @@ public final class CapabilityDispatcher {
             "player.join", "player.leave", "player.enter_zone",
             "player.item_shown", "council.status", "council.join", "council.share", "council.vote",
             "core:advancement", "core:item_crafted",
+            "core:item_smelted", "core:block_placed", "core:block_broken", "core:entity_killed",
+            "core:item_picked_up", "core:item_consumed", "core:dimension_entered", "core:player_slept",
             "npc.interact", "dialogue.choice", "dialogue.free_text", "dialogue.close"
     );
 
