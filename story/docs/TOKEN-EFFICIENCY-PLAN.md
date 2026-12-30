@@ -1,7 +1,9 @@
 # Token efficiency + monitoring — plan
 
-Status: agreed design from grilling rounds 1–2 (2026-12-29). Implementation starts on
-this branch; plan is the contract for the build.
+Status: agreed design from grilling rounds 1–2 (2026-12-29). **Implemented on this branch**:
+85 TS tests green (incl. `token-efficiency.test.ts`), typecheck/build clean; Wayhouse audit prompt
+estimate macro 929 / micro 966 / total 1895 (was 1375/901/2276), macro user payload 348–531 tokens
+under the 700-token budget; story + root compile green.
 Branch: `john/bean-counting` (off `john/gse-merged-enhanced` 2ae000f).
 Companion: [ADDITIVE-STORY-PLAN.md](ADDITIVE-STORY-PLAN.md) (D1–D10) and
 [EMERGENT-PLAY-PLAN.md](EMERGENT-PLAY-PLAN.md) (D11–D15). Decisions below continue at D16.
@@ -243,5 +245,4 @@ Not a rewrite of either plan.
 - `sensors.test.ts` intentionally changes for macro profile fields; micro keeps the full profile.
 
 ## Next action
-Implement Phase 1 (telemetry + global interactor token budget + monitoring CLI) on
-`john/bean-counting`.
+Phases 1–4 implemented and verified on `john/bean-counting`; no open work items.
