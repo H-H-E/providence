@@ -62,7 +62,7 @@ Build these tests alongside the preview and planner; each row is a release requi
 - **Anti-chore** — no mandatory commands, timers, waiting phases, repeat-grind objectives or notices outside the Journal and one-line HUD.
 - **Soloable** — every normal beat in the default pack completes alone through an alternate route.
 - **Co-op-preferred** — with a second player the beat is strictly cheaper, shorter or opens an optional outcome, never the only route for a normal beat. Designated large world-mutation beats may require co-op; kept open, not implemented.
-- **Opt-out** — `/pvs leave` silences a player, `/pvs join` resumes, nothing breaks for others and no player can block an ending.
+- **No opt-out** — `/pvs leave` is not registered (Story is not optional for players); `/pvs join` only re-enables manually; nothing breaks for others and no player can block an ending.
 - **Isolation** — two groups on one NPC, and a third player switching cases, leak no fact, journal entry, NPC memory, objective or budget.
 
 ### 4. Test a modpack the team hasn't used before

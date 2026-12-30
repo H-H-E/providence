@@ -28,6 +28,8 @@ interaction surface:
 - NPCs are a large surface, but the mod should strive to let the gameplay-altering mods be the
   main gameplay. Story stays in the foreground without making Minecraft into dialogue-box hell
   or cookie clicker.
+- No opt-out (revised 2026-12-29): `/pvs leave` is not registered, so players cannot mute Story;
+  classic `/pv` play and `/pv leave` are untouched.
 - Guidance comes from NPCs, the Journal and a one-line HUD — never auto-toasts, teleports,
   forced invites, broadcasts about leads, or grind gates.
 - **Co-op is preferred, not required**: every normal beat is completable solo via an alternate
@@ -39,13 +41,13 @@ interaction surface:
 
 | # | Decision |
 | --- | --- |
-| D1 | Ambient NPCs + conversation opt-in; free exit; a player who never talks to an NPC never contributes. |
+| D1 | Ambient NPCs + conversation opt-in; no opt-out (revised 2026-12-29: `/pvs leave` is deregistered); a player who never talks to an NPC never contributes. |
 | D2 | Retire council (4 seats, fixed pair meetings, sealed ballots, `council_resolved`) from default Story. No votes of any kind in Story. Classic `/pv` councils untouched. `switchyard.yaml` + `campaigns/` stay only as a legacy pack. |
 | D3 | Bring back **shops + NPC shopkeepers + economy + item/currency rewards** now (the only lost-GSE feature pulled forward this round). |
 | D4 | Rewrite ROADMAP.md to the additive GSE model; keep its goals and acceptance gates; add additive/anti-chore gates; mark Switchyard legacy. |
 | D5 | Dependency model: co-op is preferred and can be strictly better; every normal beat soloable via alternate route; co-op MAY be required only for designated large world-mutation beats (kept open, not implemented); never quorum/blocking. |
-| D6 | Event flow: **auto-enroll on player join** (the `participates` gate goes away as an entry requirement); opt-in is in-fiction; `/pvs leave` stays as an opt-out (mute); `/pvs join` is no longer required (restore-only). |
-| D7 | **Case-scoped state**: case/group is the unit of plot, world facts, NPC context (state/memory/relationships), objectives and budgets. Join/leave freely; one active case per player; parallel cases per world allowed. |
+| D6 | Event flow: **auto-enroll on player join** (the `participates` gate goes away as an entry requirement); opt-in is in-fiction; no opt-out — `/pvs leave` is deregistered (revised 2026-12-29); `/pvs join` stays registered as a manual re-enable (normally unnecessary). |
+| D7 | **Case-scoped state**: case/group is the unit of plot, world facts, NPC context (state/memory/relationships), objectives and budgets. Join cases freely; one active case per player; parallel cases per world allowed. |
 | D8 | Guidance: talk → accept lead in dialogue → Journal + one-line HUD tracking; silent decline; no auto-HUD, no broadcasts, no timers. Objectives complete via facts from events (zone, item held/show, advancement, craft, dialogue choice, shop purchase). |
 | D9 | Add a new small additive demo pack as the CLI default; Switchyard + campaigns move to `story/packs/legacy/`. |
 | D10 | One plan: this shift first, then genericization → sensor spine → mod bridges → KubeJS → audit. |
@@ -63,8 +65,8 @@ interaction surface:
    documented, not implemented.
 4. **Anti-chore gate** — no mandatory commands, timers, waiting phases, repeat-grind objectives,
    or notifications outside the Journal/one-line HUD.
-5. **Opt-out gate** — `/pvs leave` silences a player's contribution; rejoin restores; nothing
-   breaks for others, and no player can block a case ending.
+5. **No-opt-out gate** — `/pvs leave` is not registered; a player who declines a lead gets no
+   objective or message; nothing breaks for others, and no player can block a case ending.
 6. **Isolation gate** — two groups using the same NPC in one world see separate facts, journals,
    NPC memory, objectives and budgets; a third player switching groups leaks nothing.
 7. **ROADMAP gates kept** — pack preview without model/live save; validated LLM-drafted campaign
@@ -113,7 +115,8 @@ outside the legacy note; links valid.
 - Make `campaign` optional in `StoryEngine`/server/CLI (`startGseServer` accepts a pack without a
   campaign; `--pack` default points at the new demo pack from Phase 3).
 - Adapter: auto-enroll on `PlayerLoggedInEvent` before `player.join`; withdraw on logout. Keep the
-  `participates` check only as the `/pvs leave` mute; `/pvs join` becomes re-enable (optional).
+  `participates` check only for logout (revised 2026-12-29: `/pvs leave` is not registered, so
+  there is no opt-out); `/pvs join` stays a manual re-enable (optional).
   Remove `/pvs council ...` subcommands from default build (kept behind legacy pack docs or
   dropped) — classic `/pv` is untouched.
 - Delete/relocate `council.test.ts` into legacy tests (reproducible via legacy pack flag).
@@ -133,7 +136,7 @@ The largest engine change; replaces one-case-per-world (`councils_v1`, single-te
 - Scope all state by case: facts (`case:<id>/world`, `case:<id>/player:<playerId>`), NPC state,
   NPC memory/FTS, relationships, budgets, chronicle, objective/journal payloads.
 - Membership: a player is in at most one active case; opening/joining via lead acceptance
-  (Phase 3); `/pvs leave` leaves/mutes freely; cases close at ending; multiple cases per world.
+  (Phase 3); no `/pvs leave` opt-out (revised 2026-12-29); cases close at ending; multiple cases per world.
 - Engine: `StoryEngine` carries the active case; transitions, sync, prompts, escalation per case.
 - Isolation tests: two groups same NPC; third player switching; no fact/journal/memory/reward leak;
   per-case budgets independent; restart persistence.

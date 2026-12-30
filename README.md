@@ -111,7 +111,7 @@ bash scripts/cobble-test.sh -PdemoTape=build/demo/plans.json
 
 | | Providence · default | Providence Story · optional |
 | --- | --- | --- |
-| Start | `/pv join` | Talk to an NPC and accept a lead (auto-enrolled on join; `/pvs leave` mutes, `/pvs join` resumes) |
+| Start | `/pv join` | Talk to an NPC and accept a lead (auto-enrolled on join; no `/pvs leave` opt-out) |
 | Players | One council per world, 2–4 delegates selected from enrolled players | Open cases per world, opt-in by lead; soloable beats with cheaper co-op routes |
 | Decisions | Earn a vote, then choose Guild or Commons. A deadline and quorum let the council resolve. | Dialogue and objectives in the journal; no votes, ballots, quorums or reserved roles. Every normal beat is soloable; a second player makes it cheaper, shorter or opens an optional outcome. |
 | Runtime | One NeoForge mod. Java owns the rules and the village economy. | Both jars plus a Node.js process on the server. Java sends game events over WebSocket to the TypeScript engine that tracks each case. |
