@@ -1,0 +1,278 @@
+# NPC dialogue caching — plan
+
+Status: agreed design from grilling rounds 1–3 (2026-12-29); plan only, implementation follows on this branch.
+Branch: `john/npc-cache` (off `main`).
+Companion: [TOKEN-EFFICIENCY-PLAN.md](TOKEN-EFFICIENCY-PLAN.md) (D16–D23). Decisions below continue at D24.
+
+## Direction
+
+- Cache **NPC micro-responder** replies only (never macro/refine calls on their own; refine is part of
+  the cached `runMicro` result). On by default for live micro providers; `mock` stays uncached.
+- **Only generate when we need to.** A reply is reused unless its "when to regen" data changes.
+  Every data interface exposed to the micro context contributes a regen signature, so the cache is
+  extensible: new pack fields, capabilities, facts or player-thread data plugs in as one provider,
+  not a rewrite of the key builder.
+- Cache **two scopes**: global (player-neutral greetings / standalone farewells) and per-player
+  (anything predicated on player input or player state). Lookup per-player first, then global.
+- **Pure-dialogue turns only**: never cache or replay turns that propose commands or state deltas
+  (heals, battles, shop opens, item grants), so side effects are never replayed and guards always
+  see fresh state. The same cached entry may be served repeatedly; regenerate only when the regen
+  data changes or a replay would be stilted/not make sense.
+- **Dialogue flow stays intact on a hit**: turn counter and guards still run, the cached
+  `memoryNote`/`relationshipDelta` still apply through the normal transaction, lead choices are
+  still appended from the current player's offers, and the turn cap still force-closes.
+- Offline/mock providers remain free and uncached; classic root mod and additive Story behavior
+  stay intact. Global entries never carry player names, party, badges, stats, companions, memory,
+  chronicle or world facts; global entries stay case-scoped so parallel groups never share text.
+- Eviction is **size-driven and long-lived**: no practical time expiry; total cached text stays
+  under ~3.5 GiB, LRU-evicting the oldest-used entries.
+
+## Decisions locked in grilling
+
+| # | Decision |
+| --- | --- |
+| D24 | **Micro-only, pure-dialogue cache**: only `llm.runMicro` results are cached, and only when `source === "llm"` (mock fallback outputs are never stored) and the final output has empty `proposedCommands` and empty `stateDeltas` and no rejected actions. Mock micro provider bypasses the cache (uncached, deterministic). Same cache entry can be served repeatedly (no once-per-conversation ban). |
+| D25 | **Two scopes**: global for player-neutral intents — `npc.interact` greeting and standalone farewells (free-text farewell intent or farewell choice id; the explicit `goodbye` choice keeps its deterministic guard) — generated from a neutralized micro context; everything else per-player. Lookup order: per-player entry, then global entry; global miss writes global only. Global entries are keyed with `caseId` (when in a case) and never include player-specific fields. |
+| D26 | **Extensible "when to regen" data**: every micro-context data interface exposes a regen provider `{id, scope, collect()}`; the cache signature is canonical JSON of all providers' values and `cache_key = sha256("dialogue-cache-v1:" + signature_json)`. Built-in providers cover pack content (hash of whole pack JSON), scope (world/case/player), input (kind + choiceId or normalized free text), NPC (id/zone/mood/agenda/beliefs), story state (active node ids + exposed world facts), capabilities catalog, offered leads, NPC flags (shop/trainer), and player facts (zone, party species+level, badges, pokedex count, stats, recent craft, recent advancements, partyStatus, companions with minutes, allied helpers, relationship bucket). Memory text, chronicle text and conversation turn counter are excluded. Regenerate only when a provider's value changes (cache key changes → miss). |
+| D27 | **Hit path**: on a hit skip `runMicro`, action review, hydration and `BoundsGuard` (cached output has no commands/deltas), then run the normal transaction/emit path: clamp relationship delta, update mood, append `npc_memory`, enforce `forceClose = output.endConversation || turnNumber >= maxTurns`, append current `lead:*` choices, emit `core:dialogue_open`/`core:dialogue_update`/`core:dialogue_close`, overhear notify, transitions/journal/shops. |
+| D28 | **Storage**: SQLite table `dialogue_cache_v1` in the existing world DB (see contract below); payload JSON is the dialogue-only subset (`spokenText, tone, choices, memoryNote, relationshipDelta, endConversation`) validated on read. Eviction is size-based LRU on total `payload_bytes`; default cap **3,758,096,384 bytes (3.5 GiB)**; default TTL **0 (no expiry)** — timing is not the bound, size is. |
+| D29 | **Config**: `GSE_DIALOGUE_CACHE=0` disables (default on), `GSE_DIALOGUE_CACHE_TTL_HOURS` optional time expiry (default 0 = never), `GSE_DIALOGUE_CACHE_MAX_BYTES` caps total payload text (default 3758096384). Effective enable = `dialogueCache.enabled && micro.provider !== "mock"`. |
+| D30 | **Telemetry**: `EngineAuditEntry.source` gains `"cache"`; hits emit a cache audit entry; `statusSnapshot()` adds `dialogueCache: { enabled, hits, misses, entries, bytes }`. Cache hits do not write `llm_usage` rows; misses that call the provider record usage as today. |
+| D31 | **Tests use a stubbed live provider**: `GSE_MICRO_PROVIDER=openai` + stubbed `fetch` exercises caching; existing mock-provider suites stay unchanged. |
+| D32 | **NPC schema change dumps that NPC's cache**: every row stores `npc_schema_hash = sha256(stableStringify(castMember))`. On engine startup (pack loaded once per process) reconcile against the current cast: delete every cached row for an NPC whose stored hash differs from its current schema hash, and every row whose `npc_id` is no longer in the pack's cast. Entries for unchanged NPCs survive. The pack hash stays in the signature, so correctness never depends on reconcile timing; reconcile reclaims stale text promptly. |
+
+## Success gates (testable)
+
+1. **Global reuse gate** — with a stubbed live micro provider, two different players in the same
+   world/case send `npc.interact`: the first makes one provider call, the second makes zero
+   additional calls and gets the same player-neutral text; `statusSnapshot().dialogueCache.hits`
+   increments and an audit entry with `source: "cache"` exists.
+2. **Per-player & input gate** — the same player sending the same choice/free-text twice (even
+   across turns) hits the cache and makes one provider call total; changing the choice, free text,
+   party, relationship bucket, active node, mood, offered lead, shop/trainer flag, capability
+   catalog, pack version or world facts produces a new key and regenerates.
+3. **No side-effect replay gate** — a reply with `proposedCommands` (e.g. heal) or `stateDeltas` is
+   not cached; repeating the input calls the provider again. A cached hit performs no capability
+   command but still writes `npc_memory`, applies the cached relationship delta once per hit and
+   counts a conversation turn.
+4. **Flow gate** — a cached hit still honors `bounds.dialogue.maxTurnsPerConversation`
+   (force-close on the last turn), appends current `lead:<id>` choices, and closes on
+   `endConversation`.
+5. **Mock & disable gate** — with the default mock provider, repeated turns call the mock
+   responder every time and store no rows; `GSE_DIALOGUE_CACHE=0` disables caching for live
+   providers too.
+6. **Eviction gate** — with a small `GSE_DIALOGUE_CACHE_MAX_BYTES` (and/or TTL), inserting entries
+   prunes oldest-used rows until total `payload_bytes` ≤ cap (and expired rows when TTL > 0); a
+   cache survives reopening the same SQLite file (new engine/db instance).
+7. **Privacy gate** — global entries contain no player name, party, badges, stats, companions,
+   memory, chronicle, world facts or offered leads; global prompts use the neutralized context.
+   Existing `additive`, `emergent`, `shops`, `sensors`, `audit`, `token-efficiency`, `recipes`,
+   `council`, `generic-seams` suites stay green; `pnpm --dir story/gse run typecheck`,
+   `pnpm --dir story/gse test`, `pnpm --dir story/gse run build`, `./gradlew -p story compileJava`
+   and root `./gradlew compileJava` stay green.
+8. **NPC schema dump gate** — entries written for an NPC whose cast schema then changes (persona,
+   speech style, knowledge, agenda, shop/trainer profile, etc. — any CastMember field) are deleted
+   on the next engine startup; entries for an NPC whose schema is unchanged survive; entries for
+   an NPC removed from the cast are deleted too.
+
+## Baseline (audit recap)
+
+- `story/gse/src/engine/story-engine.ts` `handleNpcTurnSerial` (~1640–1992): per-NPC lock, turn
+  counter (90s idle reset, default cap 6), guards, `runMicro`, `reviewNpcActions`, hydration,
+  `BoundsGuard.validate`, `respondToActionFeedback`, transaction and emits. No response cache.
+- `story/gse/src/llm/provider.ts` `runMicro`: mock returns `MockDirector.respondNpc`; live does
+  `micro_base` + optional `micro_refine`; provider failure falls back to mock (`source: "mock"`).
+- `story/gse/src/llm/prompts.ts` `buildMicroBaseMessages`: micro prompt fields are pack, NPC spec +
+  state, player profile (party/badges/pokedex/stats/craft/advancements/zone), active nodes, canon,
+  world facts, chronicle, memory, offered leads, companions, allied helpers, shop/trainer flags,
+  capabilities catalog, conversation turn. Remote mode (`provider !== "mock"`) strips memory,
+  chronicle, world facts, raw free text (uses `intent()` topic) and aliases player as `traveller`.
+- `story/gse/src/llm/config.ts`: `LlmConfig` from env (`GSE_MICRO_*`, `GSE_DAILY_*`).
+- `story/gse/src/memory/database.ts`: `llm_usage`, `budget_counters`, `npc_memory`, etc.; schema
+  created in `migrate()`.
+- `story/gse/src/llm/mock-director.ts`: deterministic responder; greetings/farewells contain
+  player-specific party remarks and memory-conditioned wording, so mock cannot be shared globally.
+- `story/src/main/java/.../DialogueScreen.java`: only UI line-wrap cache (`cachedLines`); no Java
+  change needed.
+
+## Contract literals (implementation must match exactly)
+
+### Config (`story/gse/src/llm/config.ts`)
+
+```ts
+export interface DialogueCacheConfig {
+  enabled: boolean;   // GSE_DIALOGUE_CACHE; default true; "0" | "false" | "off" disables
+  ttlHours: number;   // GSE_DIALOGUE_CACHE_TTL_HOURS; default 0 (never expire)
+  maxBytes: number;   // GSE_DIALOGUE_CACHE_MAX_BYTES; default 3_758_096_384 (3.5 GiB)
+}
+// LlmConfig gains: dialogueCache: DialogueCacheConfig
+```
+
+### SQLite (`story/gse/src/memory/database.ts`)
+
+```sql
+CREATE TABLE IF NOT EXISTS dialogue_cache_v1 (
+  cache_key TEXT PRIMARY KEY,
+  scope TEXT NOT NULL,
+  world_id TEXT NOT NULL,
+  case_id TEXT,
+  player_id TEXT,
+  npc_id TEXT NOT NULL,
+  npc_schema_hash TEXT NOT NULL,
+  signature_json TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  payload_bytes INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  hits INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_dialogue_cache_lru ON dialogue_cache_v1(last_used_at);
+```
+
+```ts
+export interface DialogueCacheRow {
+  cacheKey: string;
+  scope: "global" | "player";
+  worldId: string;
+  caseId: string | null;
+  playerId: string | null;
+  npcId: string;
+  npcSchemaHash: string;
+  signatureJson: string;
+  payloadJson: string;
+  payloadBytes: number;
+  createdAt: number;
+  lastUsedAt: number;
+  hits: number;
+}
+getDialogueCacheEntry(cacheKey: string): DialogueCacheRow | null;
+putDialogueCacheEntry(row: Omit<DialogueCacheRow, "createdAt" | "lastUsedAt" | "hits">): void;
+touchDialogueCacheEntry(cacheKey: string, now?: number): void; // hits += 1, last_used_at = now
+deleteDialogueCacheEntry(cacheKey: string): void;
+pruneDialogueCache(maxBytes: number, ttlHours: number, now?: number): number; // returns deleted count
+reconcileDialogueCacheNpcSchemas(currentHashes: Record<string, string>): number; // delete rows for npcs whose stored hash differs or who are absent from the map; returns deleted count
+dialogueCacheStats(): { entries: number; bytes: number };
+```
+
+`payload_bytes` = UTF-8 byte length of `payload_json`. Prune deletes expired rows when
+`ttlHours > 0`, then deletes oldest `last_used_at` (tiebreak `created_at`, `cache_key`) rows until
+`SUM(payload_bytes) <= maxBytes`.
+
+### Cache module (`story/gse/src/engine/dialogue-cache.ts`)
+
+```ts
+export const DIALOGUE_CACHE_SCHEMA_VERSION = "dialogue-cache-v1";
+export function stableStringify(value: unknown): string; // sorted object keys, deterministic
+export function normalizeDialogueInput(text: string): string; // trim, lowercase, collapse spaces, cap 240
+export function isFarewellInput(choiceId: string | undefined, text: string): boolean;
+export function isGlobalDialogueIntent(ctx: MicroPromptContext): boolean;
+export function neutralizeMicroContextForGlobal(ctx: MicroPromptContext): MicroPromptContext;
+export function isCacheableResponderOutput(out: NpcResponderOutput, rejectedCount: number): boolean;
+export function npcSchemaHash(npc: CastMember): string; // sha256(stableStringify(npc))
+export const DialogueCachePayloadSchema = z.object({
+  spokenText: z.string().min(1).max(600),
+  tone: z.string().min(1).max(40),
+  choices: z.array(DialogueChoiceSchema).max(4),
+  memoryNote: z.string().min(1).max(240),
+  relationshipDelta: z.number().int().min(-2).max(2),
+  endConversation: z.boolean(),
+});
+export function toCachePayload(out: NpcResponderOutput): DialogueCachePayload;
+export function fromCachePayload(p: DialogueCachePayload): NpcResponderOutput; // stateDeltas: [], proposedCommands: []
+export interface DialogueRegenProvider {
+  id: string; // "pack" | "scope" | "input" | "npc" | "storyState" | "capabilities" | "leads" | "npcFlags" | "playerFacts"
+  scope: "global" | "player" | "both";
+  collect(ctx: MicroPromptContext, meta: { worldId: string; caseId: string | null; playerId: string; scope: "global" | "player" }): unknown;
+}
+export const DIALOGUE_REGEN_PROVIDERS: DialogueRegenProvider[];
+export interface DialogueCachePlan { scope: "global" | "player"; cacheKey: string; signatureJson: string; npcId: string; npcSchemaHash: string; }
+export function buildDialogueCachePlan(ctx: MicroPromptContext, meta: { worldId: string; caseId: string | null; playerId: string }): DialogueCachePlan;
+export class DialogueCache {
+  constructor(db: GseDatabase, config: DialogueCacheConfig, opts?: { now?: () => number });
+  enabled(microProvider: string): boolean;
+  reconcileNpcSchemas(cast: Iterable<CastMember>): number; // computes npcSchemaHash per cast member, calls db.reconcileDialogueCacheNpcSchemas
+  lookup(plan: DialogueCachePlan): NpcResponderOutput | null; // validates payload; corrupt entry deleted + miss
+  store(plan: DialogueCachePlan, output: NpcResponderOutput): void; // upsert (with plan.npcSchemaHash) + prune
+  stats(microProvider: string): { enabled: boolean; hits: number; misses: number; entries: number; bytes: number };
+}
+```
+
+Global farewell predicate (normalized input): `/^(?:bye|goodbye|good-bye|farewell|see (?:you|ya)(?: later| soon)?|later|take care|gotta go|i(?:'m| am) (?:off|going))\b/i`.
+
+`neutralizeMicroContextForGlobal` sets player to a neutral traveller (`playerId`/`name` `"traveller"`,
+empty tags/clues/party/badges/stats/craft/advancements, `pokedexCaught: 0`, `zoneId: null`),
+`npcMemory: []`, `chronicle: []`, `worldFacts: []`, `relationship: 0`, `offeredLeads: []`,
+`partyStatus: "unknown"`, `companionsPresent: []`, `alliedHelpers: []`, and clears
+`conversationTurn`.
+
+Regen provider contents:
+- `pack` (both): `{ id, version, hash }` where `hash = sha256(stableStringify(pack))`.
+- `scope` (both): `{ worldId, caseId, scope, playerId: scope === "player" ? meta.playerId : null }`.
+- `input` (both): `{ inputKind, input }` where input is choiceId for `choice` (fallback normalized text),
+  normalized text for `free_text`, `""` for `interact`.
+- `npc` (both): `{ npcId, zoneId, mood, agenda, beliefs }` from the active `npcState`.
+- `storyState` (both): `{ activeNodeIds: sorted ids, worldFacts: sorted {key, kind, value} }` (global: `[]`).
+- `capabilities` (both): sorted `{id, description, parameters, whenToUse, requires}` hashed.
+- `leads` (player only; global `[]`): sorted `{id, title}` from `offeredLeads`.
+- `npcFlags` (both): `{ shopId: npcSpec.shopId ?? null, trainer: Boolean(npcSpec.trainerProfile) }`.
+- `playerFacts` (player only; global `[]`): hash of `{ zoneId, party: [{species, level}], badges,
+  pokedexCaught, stats, craftHistory: top 5 {itemId, count}, advancements: last 5 titles,
+  partyStatus, companionsPresent: [{name, minutes}], alliedHelpers: names, relationshipBucket }`.
+  `relationshipBucket` uses the existing bond labels: `trusted friend` (≥6), `friendly` (≥3),
+  `acquaintance` (≥1), `wary` (≤-2), otherwise `stranger`.
+
+### Engine integration (`story/gse/src/engine/story-engine.ts`)
+
+- Construct one `DialogueCache` (new `DialogueCache(db, llm.config.dialogueCache)`) and, right after,
+  call `this.dialogueCache.reconcileNpcSchemas(this.castMap.values())` so a changed or removed NPC
+  schema dumps that NPC's cached responses at startup.
+- In `handleNpcTurnSerial`, after the existing guards and `conv` bookkeeping and inside
+  `responderPool.run`, build `microContext` as today, then:
+  1. plan = cache enabled ? `buildDialogueCachePlan(microContext, { worldId: this.worldId, caseId: caseId ?? null, playerId: player.playerId })` : null.
+  2. If plan and `cache.lookup(plan)` hits: use cached output as `output`, `source = "cache"`, skip
+     `runMicro`/review/hydration/guard/feedback (approved commands/deltas stay empty).
+  3. On miss: if plan scope is global call `runMicro(neutralizeMicroContextForGlobal(microContext), ...)`,
+     otherwise call as today. After review/guard/feedback, if `source === "llm"` and plan and
+     `isCacheableResponderOutput(output, rejected.length)` then `cache.store(plan, output)`.
+  4. Apply the existing transaction with `output.memoryNote` / `output.relationshipDelta` for both
+     fresh and cached turns; emit `source: "cache"` audit on hits instead of `"micro"`.
+- `EngineAuditEntry.source` union adds `"cache"`.
+- `statusSnapshot()` adds `dialogueCache: this.dialogueCache.stats(this.llm.config.micro.provider)`.
+
+## Phases
+
+### Phase 1 — DB, config, cache module (parallel, ~1 d)
+- A: `memory/database.ts` table + methods (including `npc_schema_hash` + `reconcileDialogueCacheNpcSchemas`); `llm/config.ts` `DialogueCacheConfig` + env parse.
+- B: new `engine/dialogue-cache.ts` with the contract above (keys, providers, neutralizer, payload
+  schema, `npcSchemaHash` + `reconcileNpcSchemas`, `DialogueCache` class).
+- Acceptance: gse typecheck; unit-level reasoning against contract; no engine changes yet.
+
+### Phase 2 — Engine integration + tests (parallel, ~1 d)
+- C: wire cache into `handleNpcTurnSerial`, audit source, `statusSnapshot()`.
+- D: new `dialogue-cache.test.ts` covering all success gates using stubbed live micro provider.
+- Depends on Phase 1 contracts.
+
+### Phase 3 — Docs + verification (~0.5 d)
+- Update `story/README.md` cache env paragraph; plan status line; opinions record row already in
+  plan commit. Run typecheck, gse tests, gse build, story + root Gradle compile, link check.
+
+## Deferred (explicit)
+
+- Prompt-cache (`cache_control`) support at the provider layer — separate from response caching.
+- Cross-world/global sharing beyond the current world DB — unnecessary; DB is per world.
+- Cache for macro director outputs — out of scope (micro only).
+- Per-pack cache toggles/schema fields — env knobs are enough for now.
+
+## Risks / notes
+
+- Provider fallbacks (`source: "mock"` on live failure) must not be cached or a canned fallback
+  would stick; guarded by the `source === "llm"` store rule.
+- Global greeting/farewell caches use a neutralized prompt, so they will be plainer than a live
+  personalized line by design; per-player dialogues retain personalization.
+- Memory/chronicle/turn counter are excluded from the signature per D26; replies may be generic
+  rather than referencing the latest memory, but story-state providers still invalidate on node,
+  fact, mood, lead, party, relationship-bucket or capability changes.
+
+## Next action
+Implement Phase 1 (DB/config + dialogue-cache module) in parallel, then Phase 2 engine wiring and
+tests, verify, and commit in logical commits.
