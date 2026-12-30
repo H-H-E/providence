@@ -49,6 +49,7 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | H-H-E | Decision | Review available conversations before every commit and keep this record current, including views about other parts of Providence. |
 | 2026-12-29 | codecraft3r | Preference | Verify and push tested changes back to main promptly ("we build to push back to main"); pull main's changes into the working branch like a pull, resolve doc conflicts explicitly, and avoid force-pushes. |
 | 2026-12-29 | codecraft3r | Request | For the merge of john/gse-merged-enhanced into main: pull origin/main into the branch with a merge commit, take the additive roadmap on the docs/ROADMAP.md conflict, reconcile README/CONTRIBUTING with the additive model, and record these views here. |
+| 2026-12-29 | codecraft3r | Decision | Always run `git pull` before planning or editing so work starts from the latest remote state. [Agent guide](../AGENTS.md#start-here) |
 
 ## Maintaining this record
 

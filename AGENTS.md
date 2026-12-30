@@ -4,6 +4,7 @@ Applies to this entire repository. Read the nearest more specific guide as well,
 
 ## Start here
 
+- Run `git pull` before planning or editing so work starts from the latest remote state.
 - Read README.md and CONTRIBUTING.md. Inspect `git status --short --branch` and local diffs before editing. Preserve work you did not create.
 - Target Minecraft Java 1.21.1, Java 21 and NeoForge 21.1.269. Create 6 is optional. The test pin is 6.0.10. Check build.gradle and the mod descriptor together when changing versions.
 - Follow the requested branch and delivery scope. Never force-push, overwrite someone else's changes or publish a release without authorization. Inspect staged files, including generated files, before pushing.
