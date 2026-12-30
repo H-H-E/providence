@@ -12,6 +12,8 @@
   &nbsp; · &nbsp; <a href="#play-with-friends">Start playing</a>
   &nbsp; · &nbsp; <a href="#run-a-local-demo">Run a demo</a>
   &nbsp; · &nbsp; <a href="docs/SEASON.md">Read the campaign</a>
+  &nbsp; · &nbsp; <a href="#architecture">Architecture</a>
+  &nbsp; · &nbsp; <a href="docs/ROADMAP.md">Roadmap</a>
 </p>
 
 <p align="center">
@@ -30,6 +32,8 @@ There’s room for one more carriage before winter. The foundry needs machine to
 Noura hands Tarek three iron ingots. He votes against his patron. The families come home **3–1**. One passenger brings back a copper bell clapper that turns out to be part of a pump.
 
 That happened in [a six-session simulation with DeepSeek Flash](docs/SEASON.md). You can replay every vote, swap in your own director, or let your friends make a mess of the railway themselves.
+
+**Which build do I need?** The download above includes the full original campaign. For the four-player NPC mystery, build [Providence Story](story/README.md) alongside it. The two campaigns have separate commands, saves and votes.
 
 ## Play with friends
 
@@ -101,7 +105,56 @@ bash scripts/cobble-test.sh -PdemoTape=build/demo/plans.json
 
 [Agent protocol and setup](docs/LOCAL-DEMO.md) &nbsp; · &nbsp; [Example agent](scripts/example_agent.py) &nbsp; · &nbsp; [Recorded season](examples/third-carriage.json)
 
+## Architecture
+
+**The root project builds Providence 1.1.** The optional [Story project](story/) depends on it. Playing the original campaign requires neither Node.js nor a model. You can play either campaign on a server with both mods installed. Joining one does not enroll you in the other.
+
+| | Providence · default | Providence Story · optional |
+| --- | --- | --- |
+| Start | `/pv join` | `/pvs council join merchant` or choose `scout`, `medic` or `engineer` |
+| Players | One council per world, 2–4 delegates selected from enrolled players | One case per world with four reserved roles |
+| Decisions | Earn a vote, then choose Guild or Commons. A deadline and quorum let the council resolve. | Meet two partners, verify evidence and seal a ballot. All four votes are required. |
+| Runtime | One NeoForge mod. Java owns the rules and the village economy. | Both jars plus a Node.js process on the server. Java sends game events over WebSocket to the TypeScript engine that tracks the case. |
+| State | Overworld `data/providence.dat` | Overworld `data/providence_gse.dat` for NPC and zone bindings, plus a separate SQLite database per world for the story |
+| Configuration | `config/providence.properties` and the [Java director](src/main/java/dev/providence/core/Director.java) | `config/providence-gse.properties`, [story pack](story/packs/switchyard.yaml), [campaign](story/campaigns/last-carriage.yaml) and optional `GSE_*` settings |
+
+A vote to bring families home in the original *Last Carriage* charter affects settlement history, orders and trust. The [Switchyard mystery](story/README.md#the-last-carriage--replay-spoilers) uses the same railway setting for a different decision about children and a flood pump. Its ballot never pays out emeralds or changes the original council.
+
+### What we kept from John's engine
+
+[John's Generative Story Engine (GSE)](https://github.com/H-H-E/providence/tree/ff2d0aa42d1c06be5094d1d524a7f9f9851fdb1e) contributed five parts to [the optional add-on](https://github.com/H-H-E/providence/commit/5a8598bd6bdb13e6420194ada0b4a3d864516796).
+
+| Part | What you can build on |
+| --- | --- |
+| [NPCs](story/src/main/java/dev/providence/story/npc/) | Place characters in named zones and bind them to persistent Minecraft entities. |
+| [Memory](story/gse/src/memory/) | Store relationships, conversation notes and a shared chronicle in SQLite. |
+| [AI direction](story/gse/src/llm/) | Use the macro director to plan the story and the micro responder for dialogue. Both have offline defaults. |
+| [Player UI](story/src/main/java/dev/providence/story/client/) | Show conversations, a journal, objectives and waypoints. |
+| [Cobblemon adapter](story/src/main/java/dev/providence/story/compat/cobblemon/) | Use supported events such as a successful capture when Cobblemon is installed. |
+
+The [four-player rules](story/gse/src/campaigns/council.ts) and [modpack adaptation](story/gse/src/campaigns/adapt.ts) build on those parts. We left out the separate shops, currency system and replacement campaign from John's branch. The original `/pv market`, trade and reward rules remain in place.
+
+### Try the NPC mystery without Minecraft
+
+From the repository root, use Node 24 and pnpm. The demo uses scripted events and authored plans. It makes no model calls.
+
+```sh
+cd story/gse
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm test
+node dist/cli.js demo
+```
+
+Watch Noura match freight labels to Tarek's tickets. She still needs Salma's clinic records to identify the passengers. Tarek needs Idris's measurements to work out what the bridge can carry. The demo repeats the case with each player missing. Each time only one of four exchanges succeeds.
+
+**What changes with the modpack today?** The authored Create plan uses a cogwheel to test the pump. The Cobblemon plan uses an Electric-type capture to test a battery. With both mods installed, the authored Cobblemon plan takes priority. The premise, four roles and pairings stay fixed. The [roadmap](docs/ROADMAP.md) proposes distinct campaigns driven by pack configuration, with support for small parties, staggered play and public servers.
+
+[Build both mods](story/README.md#minecraft-1211) · [Trace a game event](CONTRIBUTING.md#follow-an-event) · [Add a task](CONTRIBUTING.md#add-a-story-task)
+
 ## Field manual
+
+The commands and settings below apply to the original `/pv` campaign. See [the Story guide](story/README.md) for `/pvs`.
 
 <details>
 <summary><strong>Commands</strong> · players and operators</summary>
@@ -164,7 +217,7 @@ bash scripts/create-test.sh
 bash scripts/cobble-test.sh
 ```
 
-Run the full matrix with `bash scripts/verify.sh`. Each profile has a separate test directory. The helpers verify downloads against pinned SHA-512 digests. The jar lands in `build/libs/`. The optional `./gradlew simulate --args=--live` sends one billable Gateway request with a server-side key and local variables unset.
+Run the original mod’s three server profiles with `bash scripts/verify.sh`. [Story has a separate test suite](CONTRIBUTING.md#choose-the-right-test). Each profile has a separate test directory. The helpers verify downloads against pinned SHA-512 digests. The jar lands in `build/libs/`. The optional `./gradlew simulate --args=--live` sends one billable Gateway request with a server-side key and local variables unset.
 
 **Design credits** · [Chronicle](https://github.com/Blunthorn-Modding/Chronicles) informed the finite event catalog. [Game Master Claude](https://github.com/Sstobo/Claude-Code-DND-Harness) informed deadlines and persistence. [StoryMC](https://github.com/canefe/StoryMC) illustrates the separation between narrative and game execution. Providence implements its own rules.
 
@@ -175,6 +228,7 @@ Run the full matrix with `bash scripts/verify.sh`. Each profile has a separate t
 <p align="center">
   <a href="docs/TESTING.md">Test evidence</a> &nbsp; · &nbsp;
   <a href="CONTRIBUTING.md">Contributing</a> &nbsp; · &nbsp;
+  <a href="docs/ROADMAP.md">Roadmap</a> &nbsp; · &nbsp;
   <a href="AGENTS.md">Agent guide</a> &nbsp; · &nbsp;
   <a href="https://github.com/H-H-E/providence/issues">Report an issue</a>
 </p>
