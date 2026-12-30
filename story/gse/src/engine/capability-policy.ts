@@ -17,6 +17,8 @@ export interface CapabilityParamPolicy {
   enums?: Readonly<Record<string, readonly string[]>>;
   ranges?: Readonly<Record<string, { readonly min?: number; readonly max?: number }>>;
   patterns?: Readonly<Record<string, string>>;
+  /** Known keys whose values are never model-authored (e.g. arrays); they still count as known. */
+  extraKnown?: readonly string[];
   maxStringLength?: number;
   maxKeys?: number;
   allowExtraKeys?: boolean;
@@ -43,7 +45,8 @@ const PLAYER_AND_ITEM_GRANT: CapabilityParamPolicy = {
   required: ["itemId"],
   integer: ["count"],
   ranges: { count: { min: 1, max: 64 } },
-  patterns: { itemId: RESOURCE_ID },
+  patterns: { itemId: RESOURCE_ID, displayName: "^[\\s\\S]{1,128}$" },
+  extraKnown: ["lore"],
   maxStringLength: 128,
   maxKeys: 8,
   allowExtraKeys: false,
@@ -85,11 +88,12 @@ const SPAWN_POKEMON_PARAMS: CapabilityParamPolicy = {
   required: ["species"],
   integer: ["level"],
   numbers: ["level"],
-  booleans: ["shiny"],
+  booleans: ["shiny", "persistent"],
   ranges: { level: { min: 1, max: 100 } },
-  patterns: { species: "^[a-z0-9_-]+$", zoneId: LOCAL_ID, storyTag: LOCAL_ID },
-  maxStringLength: 64,
-  maxKeys: 8,
+  patterns: { species: "^[a-z0-9_-]+$", zoneId: LOCAL_ID, storyTag: LOCAL_ID, heldItem: RESOURCE_ID },
+  extraKnown: ["aspects"],
+  maxStringLength: 128,
+  maxKeys: 12,
   allowExtraKeys: false,
 };
 
@@ -98,6 +102,57 @@ const HEAL_PARTY_PARAMS: CapabilityParamPolicy = {
   maxStringLength: 64,
   maxKeys: 4,
   allowExtraKeys: false,
+};
+
+/**
+ * Gift a Pokémon to a player. `aspects`/`moves` are arrays and therefore pack/engine only:
+ * the responder emits primitives only, so `give_pokemon` is never offered to micro.
+ */
+const GIVE_POKEMON_PARAMS: CapabilityParamPolicy = {
+  serverOwned: ["playerId"],
+  required: ["species"],
+  integer: ["level"],
+  numbers: ["level"],
+  booleans: ["shiny"],
+  ranges: { level: { min: 1, max: 100 } },
+  patterns: {
+    species: "^[a-z0-9_-]+$",
+    destination: "^(party|pc)$",
+    overflow: "^(pc|fail)$",
+    heldItem: RESOURCE_ID,
+    storyTag: LOCAL_ID,
+  },
+  maxStringLength: 128,
+  maxKeys: 16,
+  allowExtraKeys: true,
+};
+
+/**
+ * Trade a Pokémon between a player and a story NPC. Flat parameters keep the
+ * responder-safe surface primitive; the pack may additionally pass `aspects`
+ * and `moves` arrays for the offered Pokémon.
+ */
+const TRADE_POKEMON_PARAMS: CapabilityParamPolicy = {
+  serverOwned: ["playerId", "actorId"],
+  required: ["species"],
+  integer: ["level", "wantLevel", "wantMinLevel"],
+  numbers: ["level", "wantLevel", "wantMinLevel"],
+  booleans: ["shiny", "wantShiny"],
+  ranges: {
+    level: { min: 1, max: 100 },
+    wantLevel: { min: 1, max: 100 },
+    wantMinLevel: { min: 1, max: 100 },
+  },
+  patterns: {
+    species: "^[a-z0-9_-]+$",
+    wantSpecies: "^[a-z0-9_-]+$",
+    wantStoryTag: LOCAL_ID,
+    storyTag: LOCAL_ID,
+    heldItem: RESOURCE_ID,
+  },
+  maxStringLength: 128,
+  maxKeys: 24,
+  allowExtraKeys: true,
 };
 
 const TEACH_SPELL_PARAMS: CapabilityParamPolicy = {
@@ -132,9 +187,19 @@ const SHOP_DISCOUNT_PARAMS: CapabilityParamPolicy = {
   required: ["shopId", "multiplier"],
   numbers: ["multiplier"],
   ranges: { multiplier: { min: 0.75, max: 1.5 } },
-  patterns: { shopId: LOCAL_ID },
+  patterns: { shopId: LOCAL_ID, playerId: "^[0-9a-fA-F-]{36}$" },
   maxStringLength: 64,
-  maxKeys: 6,
+  maxKeys: 8,
+  allowExtraKeys: false,
+};
+
+const FAINT_PARTY_MEMBER_PARAMS: CapabilityParamPolicy = {
+  serverOwned: ["playerId"],
+  integer: ["slot"],
+  ranges: { slot: { min: 0, max: 5 } },
+  patterns: { species: "^[a-z0-9_-]+$", storyTag: LOCAL_ID },
+  maxStringLength: 64,
+  maxKeys: 8,
   allowExtraKeys: false,
 };
 
@@ -363,6 +428,31 @@ export const CAPABILITY_POLICIES: readonly CapabilityPolicy[] = [
     requires: ["party:nonempty"],
     budget: "heal",
     params: HEAL_PARTY_PARAMS,
+  },
+  {
+    id: "cobblemon:give_pokemon",
+    class: "state",
+    emitters: ["pack", "engine"],
+    summary: "Grant a configured Pokémon to a player (party or PC; full party prompts a player-chosen swap).",
+    budget: "grant",
+    params: GIVE_POKEMON_PARAMS,
+  },
+  {
+    id: "cobblemon:trade_pokemon",
+    class: "state",
+    emitters: ["micro", "pack"],
+    summary: "Offer a Pokémon trade with a story NPC; the player chooses which party Pokémon to give.",
+    requires: ["party:nonempty"],
+    budget: "grant",
+    params: TRADE_POKEMON_PARAMS,
+  },
+  {
+    id: "cobblemon:faint_party_member",
+    class: "state",
+    emitters: ["pack", "engine"],
+    summary: "Knock out one selected party Pokémon before or outside a battle.",
+    requires: ["party:nonempty"],
+    params: FAINT_PARTY_MEMBER_PARAMS,
   },
 
   // Iron's Spells

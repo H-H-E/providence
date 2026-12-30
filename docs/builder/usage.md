@@ -118,6 +118,15 @@ validator reports `UNKNOWN_CAPABILITY`, `CAPABILITY_NOT_ASSIGNED_TO_CAST`,
 allowlist keeps legacy allow behavior with the warning; the starter and
 `story/packs/lanternwick/` declare explicit lists.
 
+Cobblemon Pokémon grants and NPC trades: `cobblemon:give_pokemon` is pack/engine only and a
+full party prompts the player to pick which Pokémon to swap out (moving it to the PC);
+`cobblemon:trade_pokemon` is micro/pack, requires a non-empty party and uses the `trade`
+dialogue intent, and `cobblemon:faint_party_member` knocks out a selected party slot
+(`cobblemon:start_trainer_battle` also takes `preFaint`). `cobblemon:spawn_pokemon` extras
+(`aspects`, `heldItem`, `persistent`), `core:item_grant` `displayName`/`lore`, per-player
+`shop:set_discount` (`playerId`) and roster-slot `aspects`/`heldItem` are reflected in
+`capabilities.show` and the schema resource.
+
 ### Multi-player NPC scenes
 
 Only some NPCs need to serve several players at once. Set `conversationMode: parallel` on

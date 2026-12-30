@@ -80,6 +80,23 @@ describe("builder capability policy catalog", () => {
     expect(heal.approval.micro).toBe("director");
     expect(heal.approval.pack).toBe("none");
 
+    const give = catalog.find((entry) => entry.id === "cobblemon:give_pokemon")!;
+    expect(give.class).toBe("state");
+    expect(give.emitters).toEqual(["pack", "engine"]);
+    expect(give.budget).toBe("grant");
+    expect(give.approval.pack).toBe("none");
+
+    const trade = catalog.find((entry) => entry.id === "cobblemon:trade_pokemon")!;
+    expect(trade.class).toBe("state");
+    expect(trade.emitters).toContain("micro");
+    expect(trade.requires).toContain("party:nonempty");
+    expect(trade.budget).toBe("grant");
+    expect(trade.approval.micro).toBe("director");
+
+    const faint = catalog.find((entry) => entry.id === "cobblemon:faint_party_member")!;
+    expect(faint.class).toBe("state");
+    expect(faint.emitters).toEqual(["pack", "engine"]);
+
     const battle = catalog.find((entry) => entry.id === "cobblemon:start_trainer_battle")!;
     expect(battle.setup).toEqual(["cast.trainerProfile"]);
     expect(battle.approval.micro).toBe("director");

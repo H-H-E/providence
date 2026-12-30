@@ -29,6 +29,10 @@ public final class CobblemonHook {
             Providence.LOG.info("Cobblemon not loaded; running Providence GSE with core capabilities only.");
             return Optional.empty();
         }
+        if (!ModList.get().isLoaded("rctapi")) {
+            Providence.LOG.error("Cobblemon is loaded but RCTAPI (rctapi) is missing; Providence's Cobblemon bridge requires RCTAPI alongside Cobblemon.");
+            return Optional.empty();
+        }
         try {
             Class<?> bridgeClass = Class.forName("dev.providence.story.compat.cobblemon.CobblemonBridge");
             Object instance = bridgeClass

@@ -41,8 +41,8 @@ public final class ShopManager implements CapabilityHandler {
                     Map.of("playerId", "string", "shopId", "string", "actorId", "string?", "shopkeeperName", "string?"), List.of("shop", "ui"),
                     "- shop:open_shop({playerId}) — emit NOW if the player wants to buy, sell, browse, or stock up",
                     List.of("npc:shop")),
-            new Descriptor("shop:set_discount", "Apply a bounded temporary price multiplier to a shop.",
-                    Map.of("shopId", "string", "multiplier", "number"), List.of("shop", "economy"))
+            new Descriptor("shop:set_discount", "Apply a bounded temporary price multiplier to a shop (optionally per player).",
+                    Map.of("shopId", "string", "multiplier", "number", "playerId", "string?"), List.of("shop", "economy"))
     );
     private static final List<String> EVENTS = List.of("shop:transaction");
 
@@ -201,6 +201,18 @@ public final class ShopManager implements CapabilityHandler {
         return data.state.shopMultipliers.getOrDefault(shopId, 1.0);
     }
 
+    /** Per-player override wins over the shop-wide multiplier; falls back to the global value. */
+    public double multiplierFor(ServerPlayer player, String shopId) {
+        if (player != null) {
+            Map<String, Double> overrides = data.state.playerShopMultipliers.get(player.getUUID().toString());
+            if (overrides != null) {
+                Double value = overrides.get(shopId);
+                if (value != null) return value;
+            }
+        }
+        return multiplierFor(shopId);
+    }
+
     private String stockKey(UUID playerId, String shopId, String offerId) {
         return playerId + "/" + shopId + "/" + offerId;
     }
@@ -210,7 +222,7 @@ public final class ShopManager implements CapabilityHandler {
     }
 
     public JsonObject buildShopView(ServerPlayer player, ShopDef shop, String actorId, String shopkeeperName, String statusMsg, boolean statusOk) {
-        double mult = multiplierFor(shop.id);
+        double mult = multiplierFor(player, shop.id);
         JsonObject root = new JsonObject();
         root.addProperty("shopId", shop.id);
         root.addProperty("title", shop.title);
@@ -287,7 +299,7 @@ public final class ShopManager implements CapabilityHandler {
         }
         Item item = BuiltInRegistries.ITEM.get(rl);
         int totalItems = offer.count * qty;
-        double mult = multiplierFor(shop.id);
+        double mult = multiplierFor(player, shop.id);
 
         if ("sell".equalsIgnoreCase(action)) {
             if (!shop.allowSell || offer.sellPrice <= 0L) {
@@ -413,12 +425,31 @@ public final class ShopManager implements CapabilityHandler {
             }
             case "shop:set_discount" -> {
                 String shopId = params.has("shopId") ? params.get("shopId").getAsString() : defaultServerShopId;
-                double mult = params.has("multiplier") ? Math.clamp(params.get("multiplier").getAsDouble(), 0.5, 2.0) : 1.0;
-                data.state.shopMultipliers.put(shopId, mult);
-                data.setDirty();
+                double mult = params.has("multiplier") ? Math.clamp(params.get("multiplier").getAsDouble(), 0.75, 1.5) : 1.0;
                 JsonObject res = new JsonObject();
                 res.addProperty("shopId", shopId);
                 res.addProperty("multiplier", mult);
+                if (params.has("playerId") && !params.get("playerId").isJsonNull()
+                        && !params.get("playerId").getAsString().isBlank()) {
+                    UUID pid;
+                    try {
+                        pid = UUID.fromString(params.get("playerId").getAsString());
+                    } catch (IllegalArgumentException ex) {
+                        yield CommandResult.failure("Invalid playerId");
+                    }
+                    Map<String, Double> overrides = data.state.playerShopMultipliers
+                            .computeIfAbsent(pid.toString(), ignored -> new LinkedHashMap<>());
+                    if (Math.abs(mult - 1.0) < 1e-9) {
+                        overrides.remove(shopId);
+                        if (overrides.isEmpty()) data.state.playerShopMultipliers.remove(pid.toString());
+                    } else {
+                        overrides.put(shopId, mult);
+                    }
+                    res.addProperty("playerId", pid.toString());
+                } else {
+                    data.state.shopMultipliers.put(shopId, mult);
+                }
+                data.setDirty();
                 yield CommandResult.success(res);
             }
             default -> CommandResult.failure("Unknown shop capability: " + capabilityId);

@@ -47,6 +47,8 @@ neoForge {
 dependencies {
     // Shared with the root project's pinned integration-test dependencies.
     compileOnly files('../run-tests/combined/mods/cobblemon-1.8.4.jar')
+    // RCTAPI is required at runtime whenever Cobblemon is loaded; optional at the mod level.
+    compileOnly 'maven.modrinth:rctapi:0.16.2-beta'
     // Optional mod bridges: compile-only so Providence loads without these mods installed.
     compileOnly 'maven.modrinth:waystones:21.1.48+neoforge-1.21.1'
     compileOnly 'maven.modrinth:balm:21.0.68+neoforge-1.21.1'

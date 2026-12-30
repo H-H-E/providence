@@ -92,7 +92,11 @@ function aliasPlayer(p: PlayerThreadRow, name: string): PlayerThreadRow {
 }
 
 function intent(text: string): DirectorTopic {
-  return (text.toLowerCase().match(/\b(heal|battle|challenge|help|goodbye|ask_clue|clue|hello)\b/)?.[1] ?? "talk") as DirectorTopic;
+  const match = text
+    .toLowerCase()
+    .match(/\b(heal|battle|challenge|trade|swap|exchange|help|goodbye|ask_clue|clue|hello)\b/)?.[1];
+  if (!match) return "talk";
+  return (match === "swap" || match === "exchange" ? "trade" : match) as DirectorTopic;
 }
 
 type BindingScalar = string | number | boolean;

@@ -141,6 +141,15 @@ cast:
   on the shopkeeper.
 - `shop:open_shop` requires `cast.shopId`; `cobblemon:start_trainer_battle` requires
   `cast.trainerProfile`. `capabilities.show` lists missing setup per cast (`setupIssues`).
+- Cobblemon story grants: `cobblemon:give_pokemon` (pack/engine only; a full party opens a
+  deterministic player prompt to choose which Pokémon to swap out, with that Pokémon moved
+  to the PC), `cobblemon:trade_pokemon` (NPC trade; the player chooses an eligible party
+  Pokémon, and the `trade` dialogue intent points responders at the capability), and
+  `cobblemon:faint_party_member` (knock out a selected party slot before/outside battle;
+  `cobblemon:start_trainer_battle` also accepts `preFaint` selectors). `cobblemon:spawn_pokemon`
+  accepts `aspects`, `heldItem` and `persistent`; `core:item_grant` accepts `displayName`/`lore`;
+  `shop:set_discount` accepts `playerId` for a persistent per-player multiplier.
+  `cobblemon:start_trainer_battle` roster slots honour `aspects` and `heldItem`.
 - Edit allowlists through `story.edit`, e.g.
   `cast[id=keeper].capabilities` with a `set` (array), `insert` (append one id) or `remove` op.
 - Validator diagnostics: `UNKNOWN_CAPABILITY`, `CAPABILITY_NOT_ASSIGNED_TO_CAST`,

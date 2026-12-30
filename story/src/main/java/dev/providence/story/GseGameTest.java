@@ -51,7 +51,10 @@ public final class GseGameTest {
             "cobblemon:apply_spawn_rules",
             "cobblemon:start_trainer_battle",
             "cobblemon:inspect_party",
-            "cobblemon:heal_party"
+            "cobblemon:heal_party",
+            "cobblemon:give_pokemon",
+            "cobblemon:trade_pokemon",
+            "cobblemon:faint_party_member"
     );
 
     private GseGameTest() {}

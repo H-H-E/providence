@@ -58,6 +58,10 @@ public final class WorldStateData extends SavedData {
         public Map<String, Long> balances = new LinkedHashMap<>();
         public Map<String, Integer> shopPurchases = new LinkedHashMap<>();
         public Map<String, Double> shopMultipliers = new LinkedHashMap<>();
+        /** Per-player shop price overrides: player UUID -> shop id -> multiplier. */
+        public Map<String, Map<String, Double>> playerShopMultipliers = new LinkedHashMap<>();
+        /** Persisted pending interactive grants/trades keyed by player UUID (JSON payload). */
+        public Map<String, String> pendingActions = new LinkedHashMap<>();
     }
 
     public final Snapshot state;
@@ -77,6 +81,8 @@ public final class WorldStateData extends SavedData {
             if (loaded.balances == null) loaded.balances = new LinkedHashMap<>();
             if (loaded.shopPurchases == null) loaded.shopPurchases = new LinkedHashMap<>();
             if (loaded.shopMultipliers == null) loaded.shopMultipliers = new LinkedHashMap<>();
+            if (loaded.playerShopMultipliers == null) loaded.playerShopMultipliers = new LinkedHashMap<>();
+            if (loaded.pendingActions == null) loaded.pendingActions = new LinkedHashMap<>();
             if (loaded.worldId == null || loaded.worldId.isBlank()) loaded.worldId = UUID.randomUUID().toString();
             for (ZoneAnchor z : loaded.zones.values()) {
                 if (z.shapeKind == null || z.shapeKind.isBlank()) z.shapeKind = "sphere";

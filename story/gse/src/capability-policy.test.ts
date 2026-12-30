@@ -44,6 +44,9 @@ const ADVERTISED_CAPABILITY_IDS = [
   "cobblemon:start_trainer_battle",
   "cobblemon:inspect_party",
   "cobblemon:heal_party",
+  "cobblemon:give_pokemon",
+  "cobblemon:trade_pokemon",
+  "cobblemon:faint_party_member",
   "irons:mana",
   "irons:spells",
   "irons:teach_spell",
@@ -129,6 +132,26 @@ describe("central capability policy", () => {
     const battle = getCapabilityPolicy("cobblemon:start_trainer_battle")!;
     expect(battle.setup).toEqual(["cast.trainerProfile"]);
     expect(requirementsMet(battle, { npc: baseNpc, partyStatus: "nonempty" })).toBe(false);
+
+    const trade = getCapabilityPolicy("cobblemon:trade_pokemon")!;
+    expect(trade.class).toBe("state");
+    expect(trade.emitters).toEqual(expect.arrayContaining(["micro", "pack"]));
+    expect(approvalForEmitter(trade, "micro")).toBe("director");
+    expect(trade.budget).toBe("grant");
+    expect(requirementsMet(trade, { npc: baseNpc, partyStatus: "empty" })).toBe(false);
+    expect(requirementsMet(trade, { npc: baseNpc, partyStatus: "nonempty" })).toBe(true);
+
+    const gift = getCapabilityPolicy("cobblemon:give_pokemon")!;
+    expect(gift.class).toBe("state");
+    expect(gift.emitters).toEqual(["pack", "engine"]);
+    expect(emitterAllowed(gift, "micro")).toBe(false);
+    expect(gift.budget).toBe("grant");
+    expect(gift.params?.required).toContain("species");
+
+    const faint = getCapabilityPolicy("cobblemon:faint_party_member")!;
+    expect(faint.class).toBe("state");
+    expect(faint.emitters).toEqual(["pack", "engine"]);
+    expect(requirementsMet(faint, { npc: baseNpc, partyStatus: "nonempty" })).toBe(true);
   });
 
   it("uses explicit cast allowlists and keeps legacy omitted allowlists permissive", () => {
