@@ -1,8 +1,9 @@
 # Providence Story — additive mode plan
 
-Status: agreed design from grilling rounds 1–2; Phases 0–4 implemented on this branch
+Status: agreed design from grilling rounds 1–2; Phases 0–6 implemented on this branch
 (roadmap rewrite, council retired from default, auto-enrol on join, case-scoped state,
-leads + Wayhouse default pack, shops/economy/shopkeepers restored, tests green). Phases 5–9 remain.
+leads + Wayhouse default pack, shops/economy/shopkeepers restored, descriptor-driven prompts,
+generic player stats + extensions, event→fact bindings, tests green). Phases 7–9 remain.
 Branch: `john/gse-merged-enhanced` (off `origin/main` 45cb24b).
 Companion: `docs/ROADMAP.md` is rewritten in Phase 0 to match this plan. The earlier
 integration draft (`~/.gemini/antigravity/scratch/providence-gse/docs/INTEGRATIONS-PLAN.md`)
