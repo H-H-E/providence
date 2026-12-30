@@ -10,6 +10,7 @@ import { GseDatabase } from "./memory/database.js";
 import { StoryEngine } from "./engine/story-engine.js";
 import { LlmClient } from "./llm/provider.js";
 import { loadLlmConfig } from "./llm/config.js";
+import type { DirectorReviewBrief } from "./llm/director-review-contract.js";
 import {
   buildMacroMessages,
   buildMicroBaseMessages,
@@ -404,6 +405,74 @@ describe("LLM token capture and usage telemetry", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]!.purpose).toBe("micro_base");
       expect(db.getBudget(`interactor:${day}`, "tokens")).toBe(299);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("counts live director review calls against the daily call budget and fails closed after exhaustion", async () => {
+    const db = new GseDatabase(":memory:");
+    try {
+      const day = new Date().toISOString().slice(0, 10);
+      const { calls } = stubFetch(() => ({
+        body: {
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  decisions: [{ index: 0, approved: true, reason: "Mara can help." }],
+                }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 },
+        },
+      }));
+      const client = new LlmClient(
+        loadLlmConfig({
+          GSE_MACRO_PROVIDER: "openai",
+          GSE_MACRO_MODEL: "gpt-test",
+          GSE_MACRO_API_KEY: "k",
+          GSE_DAILY_CALLS: "1",
+        }),
+        db,
+      );
+      const brief: DirectorReviewBrief = {
+        npc: { id: "innkeeper", name: "Mara", role: "Innkeeper" },
+        inputKind: "free_text",
+        topic: "heal",
+        activeNodeIds: ["cellar"],
+        canon: { facts: [], forbiddenTopics: [], toneRules: [] },
+        items: [
+          {
+            index: 0,
+            kind: "command",
+            capability: "cobblemon:heal_party",
+            params: { playerId: "p1" },
+          },
+        ],
+      };
+      const first = await client.reviewActions(brief, { playerId: "p1", caseId: "c1" });
+      expect(first.approvedIndices).toEqual([0]);
+      expect(calls).toHaveLength(1);
+      expect(db.getBudget(`director:${day}`, "calls")).toBe(1);
+      expect(db.recentLlmUsage(5)[0]).toMatchObject({
+        slot: "macro",
+        purpose: "action_review",
+        provider: "openai",
+        model: "gpt-test",
+        playerId: "p1",
+        caseId: "c1",
+        totalTokens: 30,
+        ok: true,
+      });
+
+      const second = await client.reviewActions(brief, { playerId: "p1", caseId: "c1" });
+      expect(second.approvedIndices).toEqual([]);
+      expect(second.rejected).toEqual([
+        { index: 0, reason: "The story director could not review this action." },
+      ]);
+      expect(calls).toHaveLength(1);
     } finally {
       db.close();
     }

@@ -18,6 +18,27 @@ import {
   type MacroPromptContext,
   type MicroPromptContext,
 } from "./prompts.js";
+import {
+  DIRECTOR_REVIEW_LIMITS,
+  DIRECTOR_REVIEW_QUOTAS,
+  type DirectorReviewBrief,
+  type DirectorReviewDecision,
+  type DirectorReviewItem,
+  type DirectorTopic,
+} from "./director-review-contract.js";
+import {
+  REVIEW_FAILURE_REASON,
+  evaluateDirectorReviewMock,
+  rawReviewItemIndices,
+  rejectAllReviewItems,
+  validateDirectorReviewBrief,
+} from "./director-guard.js";
+import { sanitizePromptText } from "./sanitize.js";
+import {
+  approvalForEmitter,
+  emitterAllowed,
+  getCapabilityPolicy,
+} from "../engine/capability-policy.js";
 
 function extractJsonObject(raw: string): string {
   const trimmed = raw.trim();
@@ -384,13 +405,25 @@ export const MICRO_REFINE_TEXT_JSON_SCHEMA = {
   },
 };
 
-const ACTION_REVIEW_SCHEMA = z.object({
-  decisions: z.array(z.object({
-    index: z.number().int().nonnegative(),
-    approved: z.boolean(),
-    reason: z.string().trim().min(1).max(240),
-  })),
-});
+const ACTION_REVIEW_SCHEMA = z
+  .object({
+    decisions: z
+      .array(
+        z
+          .object({
+            index: z.number().int().nonnegative(),
+            approved: z.boolean(),
+            reason: z.string().trim().min(1).max(DIRECTOR_REVIEW_LIMITS.maxReasonLength),
+          })
+          .strict(),
+      )
+      .max(DIRECTOR_REVIEW_LIMITS.maxItems),
+  })
+  .strict();
+
+const REVIEW_QUOTA_PLAYER_REASON = "You're asking the story director too often. Try again shortly.";
+const REVIEW_QUOTA_WORLD_REASON = "The story director is busy right now. Try again shortly.";
+const REVIEW_QUOTA_BUCKET = "director_review";
 
 export interface UsageAttribution {
   playerId?: string;
@@ -599,6 +632,8 @@ export class LlmClient {
   private calls = new Map<string, number>();
   private microTokens = new Map<string, number>();
   private blocks = new Map<string, number>();
+  /** In-memory fallback for director review quotas when no GseDatabase is attached. */
+  private reviewCounts = new Map<string, number>();
 
   private dayKey(): string {
     return new Date().toISOString().slice(0, 10);
@@ -631,6 +666,55 @@ export class LlmClient {
     const day = this.dayKey();
     if (this.budgets) this.budgets.incrementBudget(`interactor:${day}`, "blocked");
     else this.blocks.set(day, (this.blocks.get(day) ?? 0) + 1);
+  }
+
+  /** UTC day+minute key shared by the per-player and world review windows. */
+  private reviewMinuteKey(): string {
+    return new Date().toISOString().slice(0, 16);
+  }
+
+  private pruneReviewCounts(minute: string): void {
+    for (const key of this.reviewCounts.keys()) {
+      if (!key.endsWith(`:${minute}`)) this.reviewCounts.delete(key);
+    }
+  }
+
+  private readReviewCount(bucket: "world" | "player", subject: string, minute: string): number {
+    const key = `${bucket}:${subject}:${minute}`;
+    if (this.budgets) return this.budgets.getBudget(REVIEW_QUOTA_BUCKET, key);
+    return this.reviewCounts.get(key) ?? 0;
+  }
+
+  private incrementReviewCount(bucket: "world" | "player", subject: string, minute: string): void {
+    const key = `${bucket}:${subject}:${minute}`;
+    if (this.budgets) this.budgets.incrementBudget(REVIEW_QUOTA_BUCKET, key);
+    else this.reviewCounts.set(key, (this.reviewCounts.get(key) ?? 0) + 1);
+  }
+
+  /**
+   * Reserve one live review slot for the current UTC minute. Counts attempts
+   * (including provider failures) for both the player and the world so a flood
+   * cannot bypass quotas by rotating players or retrying. Denied requests make
+   * no provider call and are not counted.
+   */
+  private reserveReviewQuota(
+    playerId?: string,
+  ): { ok: true } | { ok: false; scope: "player" | "world"; reason: string } {
+    const minute = this.reviewMinuteKey();
+    const subject = (playerId && playerId.trim() ? playerId.trim() : "anonymous").slice(0, 128);
+    this.pruneReviewCounts(minute);
+    if (
+      this.readReviewCount("player", subject, minute) >=
+      DIRECTOR_REVIEW_QUOTAS.perPlayerPerMinute
+    ) {
+      return { ok: false, scope: "player", reason: REVIEW_QUOTA_PLAYER_REASON };
+    }
+    if (this.readReviewCount("world", "world", minute) >= DIRECTOR_REVIEW_QUOTAS.worldPerMinute) {
+      return { ok: false, scope: "world", reason: REVIEW_QUOTA_WORLD_REASON };
+    }
+    this.incrementReviewCount("player", subject, minute);
+    this.incrementReviewCount("world", "world", minute);
+    return { ok: true };
   }
 
   /** True when a micro-slot call may still be made today. Mock providers are always free. */
@@ -834,17 +918,51 @@ export class LlmClient {
     }
   }
 
-  async reviewNpcActions(
-    ctx: MicroPromptContext,
-    commands: ProposedCommand[],
+  /**
+   * Bounded, fail-closed director review of proposed actions/state deltas.
+   *
+   * Contract: one provider call max. The brief is validated and sanitized
+   * locally first; any violation rejects every item with no provider call.
+   * Live calls pass through per-player and per-world minute quotas and the
+   * global daily call/token budgets via request(). The mock provider uses a
+   * deterministic policy evaluator and consumes neither provider budget nor
+   * review quotas so local/CI play stays usable.
+   */
+  async reviewActions(
+    brief: DirectorReviewBrief,
     attribution?: UsageAttribution,
-  ): Promise<{
-    approved: ProposedCommand[];
-    rejected: Array<{ kind: "command"; item: ProposedCommand; reason: string }>;
-  }> {
-    if (commands.length === 0) return { approved: [], rejected: [] };
-    if (this.config.macro.provider === "mock") return { approved: commands, rejected: [] };
-    const { system, user } = buildActionReviewMessages(ctx, commands);
+  ): Promise<DirectorReviewDecision> {
+    const validation = validateDirectorReviewBrief(brief);
+    if (!validation.ok) {
+      const indices =
+        validation.indices.length > 0
+          ? validation.indices
+          : rawReviewItemIndices((brief as { items?: unknown } | null)?.items);
+      console.warn(`[gse:llm] review rejected locally code=${validation.code}`);
+      return rejectAllReviewItems(indices, validation.reason);
+    }
+    const clean = validation.brief;
+    if (clean.items.length === 0) return { approvedIndices: [], rejected: [] };
+
+    if (this.config.macro.provider === "mock") {
+      // Deterministic policy evaluator: no provider call, no quota/budget use.
+      const decision = evaluateDirectorReviewMock(clean);
+      console.log(
+        `[gse:llm] review mock items=${clean.items.length} approved=${decision.approvedIndices.length} rejected=${decision.rejected.length}`,
+      );
+      return decision;
+    }
+
+    const quota = this.reserveReviewQuota(attribution?.playerId);
+    if (!quota.ok) {
+      console.warn(`[gse:llm] review quota exceeded scope=${quota.scope}`);
+      return rejectAllReviewItems(
+        clean.items.map((item) => item.index),
+        quota.reason,
+      );
+    }
+
+    const { system, user } = buildActionReviewMessages(clean);
     try {
       const raw = await this.request(
         this.config.macro,
@@ -856,22 +974,146 @@ export class LlmClient {
         { slot: "macro", purpose: "action_review", attribution },
       );
       const { decisions } = ACTION_REVIEW_SCHEMA.parse(JSON.parse(extractJsonObject(raw)));
-      if (decisions.length !== commands.length || decisions.some((d, i) => d.index !== i)) {
-        throw new Error("Director must return one ordered decision per intent");
+      if (decisions.length !== clean.items.length || decisions.some((d, i) => d.index !== i)) {
+        throw new Error("Director must return one ordered decision per proposal");
       }
-      return {
-        approved: commands.filter((_, i) => decisions[i]!.approved),
-        rejected: commands.flatMap((item, i) => decisions[i]!.approved ? [] : [{
-          kind: "command" as const, item, reason: decisions[i]!.reason,
-        }]),
-      };
+      const approvedIndices: number[] = [];
+      const rejected: Array<{ index: number; reason: string }> = [];
+      decisions.forEach((decision, index) => {
+        if (decision.approved) {
+          approvedIndices.push(index);
+          return;
+        }
+        const reason =
+          sanitizePromptText(decision.reason, DIRECTOR_REVIEW_LIMITS.maxReasonLength) ||
+          "The proposed action was rejected.";
+        rejected.push({ index, reason });
+      });
+      console.log(
+        `[gse:llm] review live model=${this.config.macro.model} items=${clean.items.length} approved=${approvedIndices.length} rejected=${rejected.length}`,
+      );
+      return { approvedIndices, rejected };
     } catch (err) {
-      console.warn(`[gse:llm] action review failed (${this.config.macro.model})`);
-      return {
-        approved: [],
-        rejected: commands.map((item) => ({ kind: "command", item, reason: "The story director could not review this action." })),
-      };
+      if (err instanceof LlmBudgetError) {
+        console.warn(`[gse:llm] review budget reached (${err.kind})`);
+      }
+      console.warn(`[gse:llm] review failed (${this.config.macro.model})`);
+      return rejectAllReviewItems(
+        clean.items.map((item) => item.index),
+        REVIEW_FAILURE_REASON,
+      );
     }
+  }
+
+  /**
+   * @deprecated Use `reviewActions(brief, attribution)`. Thin compatibility
+   * shim for the previous engine call site: known capabilities that are not
+   * micro-emitted state actions needing director approval keep their legacy
+   * pass-through (the engine guard still enforces them), while micro state
+   * proposals are normalized into a bounded brief and reviewed by
+   * `reviewActions`. Unknown capabilities fail closed in `reviewActions`.
+   */
+  async reviewNpcActions(
+    ctx: MicroPromptContext,
+    commands: ProposedCommand[],
+    attribution?: UsageAttribution,
+  ): Promise<{
+    approved: ProposedCommand[];
+    rejected: Array<{ kind: "command"; item: ProposedCommand; reason: string }>;
+  }> {
+    if (commands.length === 0) return { approved: [], rejected: [] };
+    const autoApproved = new Set<number>();
+    const pending: Array<{ commandIndex: number; command: ProposedCommand; item: DirectorReviewItem }> = [];
+    for (let i = 0; i < commands.length; i++) {
+      const command = commands[i]!;
+      const policy = getCapabilityPolicy(command.capability);
+      if (
+        policy &&
+        !(emitterAllowed(policy, "micro") && approvalForEmitter(policy, "micro") === "director")
+      ) {
+        autoApproved.add(i);
+        continue;
+      }
+      const params: Record<string, string | number | boolean> = {};
+      for (const [rawKey, rawValue] of Object.entries(command.params ?? {})) {
+        const key = sanitizePromptText(rawKey, DIRECTOR_REVIEW_LIMITS.maxStringLength);
+        if (!key) continue;
+        if (typeof rawValue === "string") {
+          params[key] = sanitizePromptText(rawValue, DIRECTOR_REVIEW_LIMITS.maxStringLength);
+        } else if (typeof rawValue === "number" && Number.isFinite(rawValue)) {
+          params[key] = rawValue;
+        } else if (typeof rawValue === "boolean") {
+          params[key] = rawValue;
+        }
+      }
+      pending.push({
+        commandIndex: i,
+        command,
+        item: {
+          index: pending.length,
+          kind: "command",
+          capability: sanitizePromptText(
+            command.capability,
+            DIRECTOR_REVIEW_LIMITS.maxStringLength,
+          ),
+          params,
+        },
+      });
+    }
+    if (pending.length === 0) return { approved: commands, rejected: [] };
+
+    const knownTopics = new Set<DirectorTopic>([
+      "heal",
+      "battle",
+      "challenge",
+      "help",
+      "goodbye",
+      "ask_clue",
+      "clue",
+      "hello",
+      "talk",
+    ]);
+    const topicCandidate = (ctx.choiceId ?? "").trim() as DirectorTopic;
+    const topic: DirectorTopic = knownTopics.has(topicCandidate) ? topicCandidate : "talk";
+    const brief: DirectorReviewBrief = {
+      npc: { id: ctx.npcSpec.id, name: ctx.npcSpec.name, role: ctx.npcSpec.role },
+      inputKind: ctx.inputKind,
+      topic,
+      activeNodeIds: ctx.activeNodes.map((node) => node.id),
+      canon: {
+        facts: ctx.pack.bounds.canon.facts.map((fact) => fact.statement),
+        forbiddenTopics: [...ctx.pack.bounds.canon.forbiddenTopics],
+        toneRules: [...ctx.pack.bounds.canon.toneRules],
+      },
+      items: pending.map((entry) => entry.item),
+    };
+    const decision = await this.reviewActions(brief, attribution);
+    const pendingByCommand = new Map(pending.map((entry) => [entry.commandIndex, entry.item.index]));
+    const approvedPending = new Set(decision.approvedIndices);
+    const rejectedPending = new Map(decision.rejected.map((entry) => [entry.index, entry.reason]));
+    const approved: ProposedCommand[] = [];
+    const rejected: Array<{ kind: "command"; item: ProposedCommand; reason: string }> = [];
+    for (let i = 0; i < commands.length; i++) {
+      const command = commands[i]!;
+      if (autoApproved.has(i)) {
+        approved.push(command);
+        continue;
+      }
+      const pendingIndex = pendingByCommand.get(i);
+      if (pendingIndex !== undefined && approvedPending.has(pendingIndex)) {
+        approved.push(command);
+        continue;
+      }
+      const reason =
+        (pendingIndex !== undefined ? rejectedPending.get(pendingIndex) : undefined) ??
+        REVIEW_FAILURE_REASON;
+      rejected.push({
+        kind: "command",
+        item: command,
+        reason: sanitizePromptText(reason, DIRECTOR_REVIEW_LIMITS.maxReasonLength) || REVIEW_FAILURE_REASON,
+      });
+    }
+    return { approved, rejected };
   }
 
   async respondToActionFeedback(

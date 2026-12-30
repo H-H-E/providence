@@ -234,6 +234,8 @@ export const CastMemberSchema = z.object({
   shopMode: z.enum(["direct", "dialogue_and_shop"]).default("dialogue_and_shop"),
   /** @deprecated Legacy Cobblemon trainer definition; still supported. Prefer extensions. */
   trainerProfile: TrainerProfileSchema.optional(),
+  /** Optional explicit allowlist of capability ids this NPC may invoke. Omitted means legacy allow behavior with validator warning. */
+  capabilities: z.array(z.string().min(1)).optional(),
   /** Adapter/mod-specific data; ignored by the core validator. */
   extensions: z.record(z.string(), z.unknown()).optional(),
 });

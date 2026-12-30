@@ -307,33 +307,32 @@ describe("emergent play: world-op guardrails", () => {
   it("rate-caps world ops per case per minute and skips the excess with an audit entry", async () => {
     const pack = makePack((p) => {
       p.bounds.emergent = { activeWindowSec: 120, maxWorldOpsPerMinute: 1, conflictGuard: true };
+      // Pack static actions are the policy-allowed path for world-mutating
+      // shop:set_discount (micro emission is denied by the capability policy).
+      const cellar = p.plot.nodes.find((n) => n.id === "cellar")!;
+      cellar.outcomes.find((o) => o.id === "cellar_solo")!.actions.push({
+        capability: "shop:set_discount",
+        target: "none",
+        params: { shopId: "wayhouse_store", multiplier: 0.9 },
+      });
+      const mill = p.plot.nodes.find((n) => n.id === "mill")!;
+      mill.entryActions.push({
+        capability: "shop:set_discount",
+        target: "none",
+        params: { shopId: "wayhouse_store", multiplier: 0.85 },
+      });
     });
     const g = packSim(pack);
-    const proposal = {
-      spokenText: "I can knock a little off the price.",
-      tone: "warm",
-      choices: [{ id: "goodbye", label: "See you later" }],
-      stateDeltas: [],
-      proposedCommands: [
-        { capability: "shop:set_discount", params: { shopId: "wayhouse_store", multiplier: 0.9 } },
-      ],
-      memoryNote: "Offered a small discount.",
-      relationshipDelta: 0,
-      endConversation: false,
-    };
     try {
-      vi.spyOn(g.engine.llm, "runMicro").mockResolvedValue({ output: proposal, source: "mock" });
       await g.connect();
       await g.send(0, "dialogue.choice", { choiceId: "lead:cellar" }, "innkeeper");
-      await g.send(0, "player.enter_zone", { zoneId: "cellar" });
       g.commands.length = 0;
-
-      await g.send(0, "npc.interact", {}, "innkeeper");
-      await g.send(0, "dialogue.close", {}, "innkeeper");
-      await g.send(0, "npc.interact", {}, "innkeeper");
+      await g.send(0, "player.enter_zone", { zoneId: "cellar" });
+      await g.send(0, "player.enter_zone", { zoneId: "millpond" });
 
       const discounts = g.commands.filter((c) => c.capability === "shop:set_discount");
       expect(discounts).toHaveLength(1);
+      expect(discounts[0]?.params).toMatchObject({ shopId: "wayhouse_store", multiplier: 0.9 });
       expect(g.engine.auditLog.some((a) => a.source === "guard" && a.summary.includes("rate cap") && a.summary.includes("shop:set_discount"))).toBe(true);
     } finally {
       g.db.close();

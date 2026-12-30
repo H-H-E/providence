@@ -8,7 +8,31 @@ import { GseDatabase, type CaseRow, type NpcStateRow, type PlayerThreadRow } fro
 import { HybridRetriever } from "../memory/retriever.js";
 import { LlmBudgetError, LlmClient } from "../llm/provider.js";
 import { BoundsGuard, type GuardResult } from "./bounds-guard.js";
-import { CapabilityRegistry } from "./capability-registry.js";
+import {
+  CapabilityRegistry,
+  hydratePolicyCommand,
+  resolveServerOwnedPolicyParams,
+  validateModelPolicyParams,
+} from "./capability-registry.js";
+import {
+  approvalForEmitter,
+  capabilitiesOfferedToNpc,
+  emitterAllowed,
+  getCapabilityPolicy,
+  npcAllowsCapability,
+  requirementsMet,
+  type CapabilityEmitter,
+  type CapabilityPolicy,
+} from "./capability-policy.js";
+import {
+  DIRECTOR_REVIEW_LIMITS,
+  INBOUND_DIALOGUE_LIMITS,
+  MACRO_TRIGGER_QUOTAS,
+  type DirectorReviewBrief,
+  type DirectorReviewDecision,
+  type DirectorReviewItem,
+  type DirectorTopic,
+} from "../llm/director-review-contract.js";
 import {
   DialogueCache,
   buildDialogueCachePlan,
@@ -36,6 +60,24 @@ interface TransitionOptions {
   nearbyPlayerIds?: string[];
 }
 
+interface MicroRejection {
+  kind: "command" | "delta";
+  item: unknown;
+  reason: string;
+}
+
+interface PreparedMicroCommand {
+  original: ProposedCommand;
+  hydrated: ProposedCommand;
+  reviewIndex?: number;
+}
+
+interface PreparedMicroDelta {
+  original: StateDelta;
+  delta: StateDelta;
+  reviewIndex?: number;
+}
+
 export interface EngineAuditEntry {
   timestamp: number;
   source: "deterministic" | "macro" | "micro" | "guard" | "cache";
@@ -49,8 +91,8 @@ function aliasPlayer(p: PlayerThreadRow, name: string): PlayerThreadRow {
     party: p.party.map(({ species, level }) => ({ species, level, types: [], hpRatio: 0 })) };
 }
 
-function intent(text: string): string {
-  return text.toLowerCase().match(/\b(heal|battle|challenge|help|goodbye|ask_clue|clue|hello)\b/)?.[1] ?? "talk";
+function intent(text: string): DirectorTopic {
+  return (text.toLowerCase().match(/\b(heal|battle|challenge|help|goodbye|ask_clue|clue|hello)\b/)?.[1] ?? "talk") as DirectorTopic;
 }
 
 type BindingScalar = string | number | boolean;
@@ -168,49 +210,22 @@ export function hydrateNpcCommands(
   npcSpec: CastMember,
   player: Pick<PlayerThreadRow, "playerId">,
   commands: ProposedCommand[],
+  partyStatus: "empty" | "nonempty" | "unknown" = "unknown",
 ): ProposedCommand[] {
   const out: ProposedCommand[] = [];
   for (const cmd of commands) {
-    const params: Record<string, unknown> = { ...cmd.params };
-    if (cmd.capability === "cobblemon:start_trainer_battle") {
-      if (!npcSpec.trainerProfile) continue;
-      out.push({
-        capability: cmd.capability,
-        params: {
-          playerId: player.playerId,
-          actorId: npcSpec.id,
-          specialty: npcSpec.trainerProfile.specialty,
-          badgeId: npcSpec.trainerProfile.badgeId ?? null,
-          scalingMode: npcSpec.trainerProfile.scalingMode,
-          levelOffset: npcSpec.trainerProfile.levelOffset,
-          baseLevel: npcSpec.trainerProfile.baseLevel,
-          roster: npcSpec.trainerProfile.roster,
-        },
-      });
-      continue;
-    }
-    if (cmd.capability === "shop:open_shop") {
-      if (!npcSpec.shopId) continue;
-      out.push({
-        capability: cmd.capability,
-        params: {
-          playerId: player.playerId,
-          shopId: npcSpec.shopId,
-          actorId: npcSpec.id,
-          shopkeeperName: npcSpec.name,
-        },
-      });
-      continue;
-    }
-    if (
-      !params.playerId &&
-      ["player", "heal", "give", "item", "currency", "balance", "battle", "waypoint_set"].some((hint) =>
-        cmd.capability.includes(hint),
-      )
-    ) {
-      params.playerId = player.playerId;
-    }
-    out.push({ capability: cmd.capability, params });
+    const policy = getCapabilityPolicy(cmd.capability);
+    if (!policy || !emitterAllowed(policy, "micro")) continue;
+    if (!npcAllowsCapability(npcSpec, cmd.capability)) continue;
+    if (!requirementsMet(policy, { npc: npcSpec, partyStatus })) continue;
+    const normalized = validateModelPolicyParams(policy, cmd.params);
+    if (!normalized.ok) continue;
+    const serverOwned = resolveServerOwnedPolicyParams(policy, {
+      playerId: player.playerId,
+      npc: npcSpec,
+    });
+    if (!serverOwned.ok) continue;
+    out.push(hydratePolicyCommand(policy, normalized.params, serverOwned.params));
   }
   return out;
 }
@@ -234,6 +249,9 @@ export class StoryEngine {
   private readonly conversationCacheKeys = new Map<string, Set<string>>();
   private readonly activity = new Map<string, { zoneId: string | null; at: number }>();
   private readonly worldOpTimes = new Map<string, number[]>();
+  private readonly inboundDialogueTimes = new Map<string, number[]>();
+  private readonly macroTriggerTimes = new Map<string, number>();
+  private readonly macroWorldTimes: number[] = [];
   private worldId = "default";
   private macroInFlight = false;
   private lastMacroPromise: Promise<void> | null = null;
@@ -284,7 +302,7 @@ export class StoryEngine {
       list.push(resolve);
       this.partyWaiters.set(player.playerId, list);
     });
-    this.emit("cobblemon:inspect_party", { playerId: player.playerId });
+    this.emitEngine("cobblemon:inspect_party", { playerId: player.playerId });
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       arrived,
@@ -306,6 +324,106 @@ export class StoryEngine {
     };
     for (const sink of this.sinks) sink(msg);
     return msg;
+  }
+
+  /**
+   * Every engine/pack/macro/micro emission passes through the central policy
+   * emitter check. `emit()` itself stays raw for internal dispatch helpers.
+   */
+  private emitAuthorized(
+    capability: string,
+    params: Record<string, unknown>,
+    emitter: CapabilityEmitter,
+  ): CommandMessage | null {
+    const policy = getCapabilityPolicy(capability);
+    if (!policy || !emitterAllowed(policy, emitter)) {
+      this.audit({
+        timestamp: Date.now(),
+        source: "guard",
+        summary: `Blocked ${emitter} emission of disallowed capability '${capability}'`,
+      });
+      return null;
+    }
+    return this.emit(capability, params);
+  }
+
+  private emitEngine(capability: string, params: Record<string, unknown>): CommandMessage | null {
+    return this.emitAuthorized(capability, params, "engine");
+  }
+
+  private microCapabilitiesFor(
+    npcSpec: CastMember,
+    partyStatus: "empty" | "nonempty" | "unknown",
+  ): Array<{
+    id: string;
+    description: string;
+    parameters: Record<string, unknown>;
+    whenToUse?: string;
+    requires?: string[];
+  }> {
+    const activeCatalog = new Map(this.capabilities.promptCatalog().map((cap) => [cap.id, cap]));
+    return capabilitiesOfferedToNpc(npcSpec, partyStatus).flatMap((policy) => {
+      if (!this.capabilities.isActive(policy.id)) return [];
+      const descriptor = activeCatalog.get(policy.id);
+      return [{
+        id: policy.id,
+        description: descriptor?.description ?? policy.summary,
+        parameters: descriptor?.parameters ?? {},
+        whenToUse: descriptor?.whenToUse?.trim() || policy.summary,
+        requires: [...(policy.requires ?? [])],
+      }];
+    });
+  }
+
+  private allowInboundDialogue(player: PlayerThreadRow): boolean {
+    const now = Date.now();
+    const recent = (this.inboundDialogueTimes.get(player.playerId) ?? []).filter(
+      (timestamp) => now - timestamp < 60_000,
+    );
+    if (recent.length >= INBOUND_DIALOGUE_LIMITS.perPlayerPerMinute) {
+      this.inboundDialogueTimes.set(player.playerId, recent);
+      this.audit({
+        timestamp: now,
+        source: "guard",
+        summary: `Guardrail skip: inbound dialogue rate cap (${INBOUND_DIALOGUE_LIMITS.perPlayerPerMinute}/min) reached for ${player.name}`,
+      });
+      return false;
+    }
+    recent.push(now);
+    this.inboundDialogueTimes.set(player.playerId, recent);
+    return true;
+  }
+
+  private allowMacroTrigger(trigger: string, caseId?: string): boolean {
+    const now = Date.now();
+    const caseKey = caseId ?? "ambient";
+    const triggerKey = `${caseKey}:${trigger}`;
+    const last = this.macroTriggerTimes.get(triggerKey);
+    if (
+      last !== undefined &&
+      now - last < MACRO_TRIGGER_QUOTAS.sameTriggerCooldownMs
+    ) {
+      this.audit({
+        timestamp: now,
+        source: "guard",
+        summary: `Guardrail skip: macro trigger '${trigger}' cooldown active for case ${caseKey}`,
+      });
+      return false;
+    }
+    const recentWorld = this.macroWorldTimes.filter((timestamp) => now - timestamp < 60_000);
+    this.macroWorldTimes.length = 0;
+    this.macroWorldTimes.push(...recentWorld);
+    if (recentWorld.length >= MACRO_TRIGGER_QUOTAS.worldPerMinute) {
+      this.audit({
+        timestamp: now,
+        source: "guard",
+        summary: `Guardrail skip: macro world rate cap (${MACRO_TRIGGER_QUOTAS.worldPerMinute}/min) reached for trigger '${trigger}'`,
+      });
+      return false;
+    }
+    this.macroTriggerTimes.set(triggerKey, now);
+    this.macroWorldTimes.push(now);
+    return true;
   }
 
   private audit(entry: EngineAuditEntry): void {
@@ -366,7 +484,7 @@ export class StoryEngine {
     tone = "calm",
   ): void {
     const shopMeta = npcSpec.shopId ? { shopId: npcSpec.shopId } : {};
-    this.emit("core:dialogue_update", {
+    this.emitEngine("core:dialogue_update", {
       playerId: player.playerId,
       actorId,
       npcName: npcSpec.name,
@@ -379,7 +497,7 @@ export class StoryEngine {
       allowFreeText: false,
       ...shopMeta,
     });
-    this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason });
+    this.emitEngine("core:dialogue_close", { playerId: player.playerId, actorId, reason });
     this.locks.release(lockKey, player.playerId);
     this.clearConversation(lockKey);
     this.audit({
@@ -803,42 +921,101 @@ export class StoryEngine {
     actions: ActionSpec[],
     actorPlayerId?: string,
     caseId?: string,
-    options: { allyActor?: boolean } = {},
+    options: { allyActor?: boolean; beatBucket?: string } = {},
   ): void {
+    const beatBucket = options.beatBucket ?? "beat:static";
+    const activeNodes = this.getActiveNodes(caseId);
     for (const action of actions) {
+      const policy = getCapabilityPolicy(action.capability);
+      if (!policy) {
+        this.audit({
+          timestamp: Date.now(),
+          source: "guard",
+          summary: `Pack action skipped: unknown capability '${action.capability}'`,
+        });
+        continue;
+      }
+      if (!emitterAllowed(policy, "pack")) {
+        this.audit({
+          timestamp: Date.now(),
+          source: "guard",
+          summary: `Pack action skipped: '${action.capability}' is not allowed for the pack emitter`,
+        });
+        continue;
+      }
       if (!this.capabilities.isActive(action.capability)) continue;
-      if (!this.screenWorldOp(action.capability, action.params, caseId)) continue;
+
+      const actorNpc = typeof action.params.actorId === "string"
+        ? this.castMap.get(action.params.actorId)
+        : undefined;
+      const npcRequirementCtx = actorNpc ?? { trainerProfile: undefined, shopId: undefined };
+
+      const emitIfAllowed = (params: Record<string, unknown>, targetPlayerId?: string): void => {
+        const targetPlayer = targetPlayerId ? this.db.getPlayer(targetPlayerId) : undefined;
+        const partyStatus = targetPlayer ? this.partyStatusOf(targetPlayer) : "unknown";
+        if (!requirementsMet(policy, { npc: npcRequirementCtx, partyStatus })) {
+          this.audit({
+            timestamp: Date.now(),
+            source: "guard",
+            summary: `Pack action skipped: requirements unmet for '${action.capability}'`,
+          });
+          return;
+        }
+        if (!this.screenWorldOp(action.capability, params, caseId)) return;
+        const guarded = this.guard.validate({
+          beatBucket,
+          playerId: targetPlayerId,
+          caseId,
+          partyStatus,
+          activeNodes,
+          deltas: [],
+          commands: [{ capability: action.capability, params }],
+        });
+        if (guarded.approvedCommands.length === 0) {
+          for (const rejected of guarded.rejected) {
+            this.audit({
+              timestamp: Date.now(),
+              source: "guard",
+              summary: `Pack action rejected: ${rejected.reason}`,
+            });
+          }
+          return;
+        }
+        const approved = guarded.approvedCommands[0]!;
+        this.emitAuthorized(approved.capability, approved.params, "pack");
+      };
+
       if (action.target === "all_players") {
         if (this.isAdditive()) {
           const ids = caseId ? this.db.listCaseMembers(caseId) : [];
           for (const id of ids) {
-            this.emit(action.capability, { ...action.params, playerId: id });
+            emitIfAllowed({ ...action.params, playerId: id }, id);
           }
           continue;
         }
         const players = this.db.listPlayers();
         if (players.length === 0) {
-          this.emit(action.capability, { ...action.params });
+          emitIfAllowed({ ...action.params });
         } else {
           for (const p of players) {
-            this.emit(action.capability, { ...action.params, playerId: p.playerId });
+            emitIfAllowed({ ...action.params, playerId: p.playerId }, p.playerId);
           }
         }
       } else if (action.target === "actor" && (actorPlayerId || options.allyActor)) {
         if (options.allyActor && this.isAdditive() && caseId) {
           const members = this.db.listCaseMembers(caseId);
           if (WORLD_MUTATING_OPS.has(action.capability)) {
-            if (members.length > 0) this.emit(action.capability, { ...action.params });
+            if (members.length > 0) emitIfAllowed({ ...action.params });
           } else {
             for (const id of members) {
-              this.emit(action.capability, { ...action.params, playerId: id });
+              emitIfAllowed({ ...action.params, playerId: id }, id);
             }
           }
           continue;
         }
-        if (actorPlayerId) this.emit(action.capability, { ...action.params, playerId: actorPlayerId });
+        if (actorPlayerId) emitIfAllowed({ ...action.params, playerId: actorPlayerId }, actorPlayerId);
       } else {
-        this.emit(action.capability, { ...action.params });
+        emitIfAllowed({ ...action.params });
       }
     }
   }
@@ -901,10 +1078,10 @@ export class StoryEngine {
   stageMapAndShopsDeterministically(): void {
     const mapCfg = compileMapConfig(this.pack);
     if (this.capabilities.isActive("core:map_apply_settings")) {
-      this.emit("core:map_apply_settings", mapCfg as unknown as Record<string, unknown>);
+      this.emitEngine("core:map_apply_settings", mapCfg as unknown as Record<string, unknown>);
     }
     if (this.pack.map?.cobblemonSpawning && this.capabilities.isActive("cobblemon:apply_spawn_rules")) {
-      this.emit("cobblemon:apply_spawn_rules", this.pack.map.cobblemonSpawning as unknown as Record<string, unknown>);
+      this.emitEngine("cobblemon:apply_spawn_rules", this.pack.map.cobblemonSpawning as unknown as Record<string, unknown>);
     }
   }
 
@@ -921,7 +1098,7 @@ export class StoryEngine {
     const compiled = compileShopsConfig(this.pack, (item) =>
       evaluatePredicate(item.unlockCondition, ctx),
     );
-    this.emit("shop:sync_catalog", {
+    this.emitEngine("shop:sync_catalog", {
       ...(playerId ? { playerId } : {}),
       currency: compiled.currency,
       shops: compiled.shops,
@@ -942,7 +1119,7 @@ export class StoryEngine {
       const zoneId = state?.zoneId ?? c.homeZoneId;
       const zone = this.zoneMap.get(zoneId);
       const npcRule = this.pack.map?.npcSpawning.zoneRules.find((r) => r.zoneId === zoneId);
-      this.emit("core:npc_spawn", {
+      this.emitEngine("core:npc_spawn", {
         actorId: c.id,
         name: c.name,
         role: c.role,
@@ -967,13 +1144,13 @@ export class StoryEngine {
     if (!update) return;
     if (update.resolved) {
       if (this.capabilities.isActive("core:world_announce")) {
-        this.emit("core:world_announce", { text: update.message, tone: "story" });
+        this.emitEngine("core:world_announce", { text: update.message, tone: "story" });
       }
       this.evaluateTransitions(event.playerId);
     }
     if (this.capabilities.isActive("core:objective_notify")) {
       for (const id of update.recipients) {
-        this.emit("core:objective_notify", { playerId: id, title: this.council!.config.title, description: update.message });
+        this.emitEngine("core:objective_notify", { playerId: id, title: this.council!.config.title, description: update.message });
       }
     }
     // A new partner or a newly unlocked ballot can change another player's objective.
@@ -1101,7 +1278,7 @@ export class StoryEngine {
     this.syncShops(player.playerId, caseId);
     this.syncObjectiveWaypoint(player.playerId, undefined, caseId);
     if (actorId) {
-      this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason: "lead_accepted" });
+      this.emitEngine("core:dialogue_close", { playerId: player.playerId, actorId, reason: "lead_accepted" });
     }
     return true;
   }
@@ -1299,7 +1476,7 @@ export class StoryEngine {
     if (event.eventType.startsWith("council.")) {
       if (!this.campaign || !player) return;
       if (!this.council && this.capabilities.isActive("core:objective_notify")) {
-        this.emit("core:objective_notify", { playerId: player.playerId, title: "Council",
+        this.emitEngine("core:objective_notify", { playerId: player.playerId, title: "Council",
           description: "Enable a campaign with --campaign <config>." });
       }
       this.processCase(event);
@@ -1312,12 +1489,12 @@ export class StoryEngine {
           this.syncJournal(player.playerId);
           this.syncShops(player.playerId, caseId);
           if (this.capabilities.isActive("cobblemon:inspect_party")) {
-            this.emit("cobblemon:inspect_party", { playerId: player.playerId });
+            this.emitEngine("cobblemon:inspect_party", { playerId: player.playerId });
           }
           if (!this.isAdditive()) {
             const entry = this.getActiveNodes()[0];
             if (entry?.objectives[0] && this.capabilities.isActive("core:objective_notify")) {
-              this.emit("core:objective_notify", {
+              this.emitEngine("core:objective_notify", {
                 playerId: player.playerId,
                 title: entry.objectives[0].title,
                 description: entry.objectives[0].description,
@@ -1458,7 +1635,7 @@ export class StoryEngine {
                 this.db.setFact(this.worldScope(caseId), badgeId, "declared", true, `${player.name} defeated ${npc.name}`);
               }
               if (!this.isAdditive()) {
-                this.emit("core:world_announce", {
+                this.emitEngine("core:world_announce", {
                   text: `${player.name} earned the ${badgeId.replace(/_/g, " ")} from ${npc.name}!`,
                   tone: "victory",
                 });
@@ -1497,6 +1674,7 @@ export class StoryEngine {
       case "dialogue.choice":
       case "dialogue.free_text": {
         if (!player || !event.actorId) return;
+        if (!this.allowInboundDialogue(player)) return;
         if (event.eventType === "dialogue.choice" && typeof event.payload.choiceId === "string" && event.payload.choiceId.startsWith("lead:")) {
           const leadId = event.payload.choiceId.slice("lead:".length);
           if (this.acceptLead(player, event.actorId, leadId)) return;
@@ -1650,6 +1828,306 @@ export class StoryEngine {
     }
   }
 
+  private prepareMicroCommand(
+    npcSpec: CastMember,
+    player: PlayerThreadRow,
+    partyStatus: "empty" | "nonempty" | "unknown",
+    command: ProposedCommand,
+  ):
+    | {
+        ok: true;
+        policy: CapabilityPolicy;
+        hydrated: ProposedCommand;
+        modelParams: Record<string, string | number | boolean>;
+        requiresReview: boolean;
+      }
+    | { ok: false; reason: string } {
+    const policy = getCapabilityPolicy(command.capability);
+    if (!policy) {
+      return { ok: false, reason: "Unknown capability is not permitted." };
+    }
+    if (!emitterAllowed(policy, "micro")) {
+      return { ok: false, reason: `This NPC cannot use '${command.capability}' in dialogue.` };
+    }
+    if (!npcAllowsCapability(npcSpec, command.capability)) {
+      return { ok: false, reason: "This NPC is not authorized to perform that action." };
+    }
+    if (!requirementsMet(policy, { npc: npcSpec, partyStatus })) {
+      return { ok: false, reason: "This NPC cannot perform that action right now." };
+    }
+    const normalized = validateModelPolicyParams(policy, command.params);
+    if (!normalized.ok) {
+      return { ok: false, reason: `Invalid parameters: ${normalized.reason}` };
+    }
+    const serverOwned = resolveServerOwnedPolicyParams(policy, {
+      playerId: player.playerId,
+      npc: npcSpec,
+    });
+    if (!serverOwned.ok) {
+      return { ok: false, reason: serverOwned.reason };
+    }
+    return {
+      ok: true,
+      policy,
+      hydrated: hydratePolicyCommand(policy, normalized.params, serverOwned.params),
+      modelParams: normalized.params,
+      requiresReview: approvalForEmitter(policy, "micro") === "director",
+    };
+  }
+
+  private validateMicroDelta(
+    raw: unknown,
+  ): { ok: true; delta: StateDelta } | { ok: false; reason: string } {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ok: false, reason: "State delta must be an object" };
+    }
+    const record = raw as Record<string, unknown>;
+    const rawScope = record.scope ?? "world";
+    if (rawScope !== "world" && rawScope !== "player") {
+      return { ok: false, reason: "State delta has an invalid scope" };
+    }
+    const scope: StateDelta["scope"] = rawScope;
+    const rawOp = record.op ?? "set";
+    if (rawOp !== "set" && rawOp !== "increment" && rawOp !== "append_unique") {
+      return { ok: false, reason: "State delta has an invalid operation" };
+    }
+    const op: StateDelta["op"] = rawOp;
+    const key = record.key;
+    if (typeof key !== "string" || key.length === 0) {
+      return { ok: false, reason: "State delta key must be a non-empty string" };
+    }
+    if (key.startsWith("canon.")) {
+      return { ok: false, reason: "Cannot mutate immutable canon facts" };
+    }
+    const value = record.value;
+    if (
+      typeof value !== "string" &&
+      typeof value !== "boolean" &&
+      !(typeof value === "number" && Number.isFinite(value))
+    ) {
+      return { ok: false, reason: "State delta value must be a string, finite number or boolean" };
+    }
+    if (op === "increment" && typeof value !== "number") {
+      return { ok: false, reason: "Increment state delta requires a number value" };
+    }
+    if (record.reason !== undefined && typeof record.reason !== "string") {
+      return { ok: false, reason: "State delta reason must be a string" };
+    }
+
+    const statePolicy = this.pack.bounds.statePolicy;
+    const declared = statePolicy.declared[key];
+    if (declared) {
+      if (declared.immutable) {
+        return { ok: false, reason: `Declared key '${key}' is immutable` };
+      }
+      if (declared.scope !== scope) {
+        return { ok: false, reason: `Scope mismatch for '${key}'` };
+      }
+      switch (declared.type) {
+        case "boolean":
+          if (typeof value !== "boolean") {
+            return { ok: false, reason: `Expected boolean for '${key}'` };
+          }
+          break;
+        case "number":
+          if (typeof value !== "number") {
+            return { ok: false, reason: `Expected number for '${key}'` };
+          }
+          break;
+        case "string":
+          if (typeof value !== "string") {
+            return { ok: false, reason: `Expected string for '${key}'` };
+          }
+          break;
+        case "enum":
+          if (typeof value !== "string" || !declared.values?.includes(value)) {
+            return { ok: false, reason: `Invalid enum value for '${key}'` };
+          }
+          break;
+      }
+    } else {
+      const emergent = statePolicy.emergent;
+      if (!emergent.enabled) {
+        return { ok: false, reason: "Emergent state is disabled by pack bounds" };
+      }
+      if (!key.startsWith(emergent.namespacePrefix)) {
+        return { ok: false, reason: `Undeclared state key '${key}' outside emergent namespace` };
+      }
+      const escapedPrefix = emergent.namespacePrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!new RegExp(`^${escapedPrefix}[a-z][a-z0-9_]*$`).test(key)) {
+        return {
+          ok: false,
+          reason: `Emergent key '${key}' must match '${emergent.namespacePrefix}<snake_case>'`,
+        };
+      }
+      if (typeof value === "string" && value.length > emergent.maxStringLength) {
+        return { ok: false, reason: "Emergent string exceeds maxStringLength" };
+      }
+    }
+
+    const reason = typeof record.reason === "string" ? record.reason : undefined;
+    return {
+      ok: true,
+      delta: {
+        scope,
+        key,
+        op,
+        value,
+        ...(reason !== undefined ? { reason } : {}),
+      },
+    };
+  }
+
+  private reviewItemProblem(item: DirectorReviewItem): string | null {
+    if (item.kind === "command") {
+      const keys = Object.keys(item.params);
+      if (keys.length > DIRECTOR_REVIEW_LIMITS.maxParamKeys) {
+        return `Too many parameters for director review (max ${DIRECTOR_REVIEW_LIMITS.maxParamKeys})`;
+      }
+      if (item.capability.length > DIRECTOR_REVIEW_LIMITS.maxStringLength) {
+        return "Capability id exceeds director review limit";
+      }
+      for (const [key, value] of Object.entries(item.params)) {
+        if (key.length > DIRECTOR_REVIEW_LIMITS.maxStringLength) {
+          return "Parameter name exceeds director review limit";
+        }
+        if (typeof value === "string" && value.length > DIRECTOR_REVIEW_LIMITS.maxStringLength) {
+          return `Parameter '${key}' exceeds director review limit (${DIRECTOR_REVIEW_LIMITS.maxStringLength})`;
+        }
+      }
+    } else {
+      if (item.key.length > DIRECTOR_REVIEW_LIMITS.maxStringLength) {
+        return "State key exceeds director review limit";
+      }
+      if (typeof item.value === "string" && item.value.length > DIRECTOR_REVIEW_LIMITS.maxStringLength) {
+        return `State value exceeds director review limit (${DIRECTOR_REVIEW_LIMITS.maxStringLength})`;
+      }
+    }
+    const bytes = Buffer.byteLength(JSON.stringify(item), "utf8");
+    if (bytes > DIRECTOR_REVIEW_LIMITS.maxItemBytes) {
+      return `Proposal exceeds director review item limit (${DIRECTOR_REVIEW_LIMITS.maxItemBytes} bytes)`;
+    }
+    return null;
+  }
+
+  private prepareMicroProposals(
+    draft: NpcResponderOutput,
+    npcSpec: CastMember,
+    player: PlayerThreadRow,
+    partyStatus: "empty" | "nonempty" | "unknown",
+  ): {
+    rejected: MicroRejection[];
+    commands: PreparedMicroCommand[];
+    deltas: PreparedMicroDelta[];
+    items: DirectorReviewItem[];
+  } {
+    const rejected: MicroRejection[] = [];
+    const commandEntries: Array<{ entry: PreparedMicroCommand; item?: DirectorReviewItem }> = [];
+    const deltaEntries: Array<{ entry: PreparedMicroDelta; item: DirectorReviewItem }> = [];
+    const candidateItems: DirectorReviewItem[] = [];
+
+    for (const command of draft.proposedCommands) {
+      const prepared = this.prepareMicroCommand(npcSpec, player, partyStatus, command);
+      if (!prepared.ok) {
+        rejected.push({ kind: "command", item: command, reason: prepared.reason });
+        continue;
+      }
+      const entry: PreparedMicroCommand = {
+        original: command,
+        hydrated: prepared.hydrated,
+      };
+      if (!prepared.requiresReview) {
+        commandEntries.push({ entry });
+        continue;
+      }
+      const item: DirectorReviewItem = {
+        index: -1,
+        kind: "command",
+        capability: prepared.policy.id,
+        params: prepared.modelParams,
+      };
+      const problem = this.reviewItemProblem(item);
+      if (problem) {
+        rejected.push({ kind: "command", item: command, reason: problem });
+        continue;
+      }
+      candidateItems.push(item);
+      commandEntries.push({ entry, item });
+    }
+
+    const rawDeltas = Array.isArray(draft.stateDeltas) ? draft.stateDeltas : [];
+    rawDeltas.forEach((rawDelta, index) => {
+      if (index >= 6) {
+        rejected.push({ kind: "delta", item: rawDelta, reason: "Too many state changes (max 6)" });
+        return;
+      }
+      const validated = this.validateMicroDelta(rawDelta);
+      if (!validated.ok) {
+        rejected.push({ kind: "delta", item: rawDelta, reason: validated.reason });
+        return;
+      }
+      const item: DirectorReviewItem = {
+        index: -1,
+        kind: "delta",
+        scope: validated.delta.scope,
+        key: validated.delta.key,
+        op: validated.delta.op,
+        value: validated.delta.value,
+      };
+      const problem = this.reviewItemProblem(item);
+      if (problem) {
+        rejected.push({ kind: "delta", item: rawDelta, reason: problem });
+        return;
+      }
+      candidateItems.push(item);
+      deltaEntries.push({
+        entry: { original: rawDelta, delta: validated.delta },
+        item,
+      });
+    });
+
+    const totalChars = candidateItems.reduce(
+      (sum, item) => sum + JSON.stringify(item).length,
+      0,
+    );
+    if (
+      candidateItems.length > DIRECTOR_REVIEW_LIMITS.maxItems ||
+      totalChars > DIRECTOR_REVIEW_LIMITS.maxTotalChars
+    ) {
+      const reason = candidateItems.length > DIRECTOR_REVIEW_LIMITS.maxItems
+        ? `Too many proposals for director review (max ${DIRECTOR_REVIEW_LIMITS.maxItems})`
+        : `Proposals exceed director review size limit (${DIRECTOR_REVIEW_LIMITS.maxTotalChars} chars)`;
+      for (const entry of commandEntries) {
+        if (entry.item) rejected.push({ kind: "command", item: entry.entry.original, reason });
+      }
+      for (const entry of deltaEntries) {
+        rejected.push({ kind: "delta", item: entry.entry.original, reason });
+      }
+      return {
+        rejected,
+        commands: commandEntries.filter((entry) => !entry.item).map((entry) => entry.entry),
+        deltas: [],
+        items: [],
+      };
+    }
+
+    const items = candidateItems.map((item, index) => {
+      item.index = index;
+      return item;
+    });
+    const commands: PreparedMicroCommand[] = [];
+    for (const entry of commandEntries) {
+      if (entry.item) entry.entry.reviewIndex = entry.item.index;
+      commands.push(entry.entry);
+    }
+    const deltas: PreparedMicroDelta[] = [];
+    for (const entry of deltaEntries) {
+      entry.entry.reviewIndex = entry.item.index;
+      deltas.push(entry.entry);
+    }
+    return { rejected, commands, deltas, items };
+  }
+
   private async handleNpcTurn(
     player: PlayerThreadRow,
     actorId: string,
@@ -1688,7 +2166,7 @@ export class StoryEngine {
     }
     const npcState = this.db.getNpc(this.npcKey(caseId, actorId));
     if (!npcSpec || !npcState) {
-      this.emit("core:dialogue_open", {
+      this.emitEngine("core:dialogue_open", {
         playerId: player.playerId,
         actorId,
         npcName: actorId,
@@ -1708,7 +2186,7 @@ export class StoryEngine {
     const lock = this.locks.acquire(lockKey, player.playerId);
     if (!lock.acquired) {
       const holder = lock.holder ? this.db.getPlayer(lock.holder)?.name ?? "another trainer" : "someone else";
-      this.emit("core:dialogue_open", {
+      this.emitEngine("core:dialogue_open", {
         playerId: player.playerId,
         actorId,
         npcName: npcSpec.name,
@@ -1782,7 +2260,7 @@ export class StoryEngine {
       this.conversationTurns.set(lockKey, conv);
       const closing = turnNumber >= maxTurns;
       const shopMeta = npcSpec.shopId ? { shopId: npcSpec.shopId } : {};
-      this.emit("core:dialogue_update", {
+      this.emitEngine("core:dialogue_update", {
         playerId: player.playerId,
         actorId,
         npcName: npcSpec.name,
@@ -1796,7 +2274,7 @@ export class StoryEngine {
         ...shopMeta,
       });
       if (closing) {
-        this.emit("core:dialogue_close", { playerId: player.playerId, actorId, reason: "conversation_limit" });
+        this.emitEngine("core:dialogue_close", { playerId: player.playerId, actorId, reason: "conversation_limit" });
         this.locks.release(lockKey, player.playerId);
         this.clearConversation(lockKey);
       }
@@ -1850,7 +2328,7 @@ export class StoryEngine {
         npcMemory: remote ? [] : npcMemory.filter(m => m.playerId === player.playerId),
         chronicle: remote ? [] : chronicle,
         worldFacts: remote ? [] : worldFacts,
-        capabilities: this.capabilities.promptCatalog(),
+        capabilities: this.microCapabilitiesFor(npcSpec, partyStatus),
         relationship,
         offeredLeads: offeredLeads.map((l) => ({ id: l.id, title: l.title })),
         companionsPresent: this.companionsOf(player.playerId)
@@ -1925,26 +2403,87 @@ export class StoryEngine {
           throw err;
         }
 
-        const review = await this.llm.reviewNpcActions(microContext, draft.proposedCommands, {
-          playerId: player.playerId,
-          caseId,
-        });
-        const hydrationRejected: typeof review.rejected = [];
-        const hydratedCommands = review.approved.flatMap((command) => {
-          const allowed =
-            command.capability === "cobblemon:heal_party"
-              ? topic === "heal"
-              : command.capability === "cobblemon:start_trainer_battle"
-                ? ["challenge", "battle"].includes(topic)
-                : command.capability === "shop:open_shop"
-                  ? Boolean(npcSpec.shopId)
-                  : ["core:item_grant", "econ:get_balance", "econ:grant_currency", "econ:charge_currency", "shop:set_discount", "shop:sync_catalog"].includes(command.capability);
-          const hydrated = allowed ? hydrateNpcCommands(npcSpec, player, [command]) : [];
-          if (hydrated.length === 0) {
-            hydrationRejected.push({ kind: "command", item: command, reason: "This NPC cannot perform that action." });
+        const prepared = this.prepareMicroProposals(draft, npcSpec, player, partyStatus);
+        const rejection: Array<{ kind: string; item: unknown; reason: string }> = [
+          ...prepared.rejected,
+        ];
+        const approvedIndices = new Set<number>();
+        const reviewRejectReasons = new Map<number, string>();
+        if (prepared.items.length > 0) {
+          const brief: DirectorReviewBrief = {
+            npc: { id: npcSpec.id, name: npcSpec.name, role: npcSpec.role },
+            inputKind,
+            topic,
+            activeNodeIds: activeNodes.map((node) => node.id),
+            canon: {
+              facts: this.pack.bounds.canon.facts.map((fact) => `${fact.id}: ${fact.statement}`),
+              forbiddenTopics: [...this.pack.bounds.canon.forbiddenTopics],
+              toneRules: [...this.pack.bounds.canon.toneRules],
+            },
+            items: prepared.items,
+          };
+          let decision: DirectorReviewDecision | undefined;
+          try {
+            decision = await this.llm.reviewActions(brief, {
+              playerId: player.playerId,
+              caseId,
+            });
+          } catch {
+            decision = undefined;
           }
-          return hydrated;
-        });
+          if (decision) {
+            for (const index of decision.approvedIndices ?? []) {
+              if (Number.isInteger(index) && index >= 0 && index < prepared.items.length) {
+                approvedIndices.add(index);
+              }
+            }
+            for (const rejectedItem of decision.rejected ?? []) {
+              const index = rejectedItem.index;
+              if (Number.isInteger(index) && index >= 0 && index < prepared.items.length) {
+                const reason =
+                  typeof rejectedItem.reason === "string" && rejectedItem.reason.trim()
+                    ? rejectedItem.reason.trim().slice(0, DIRECTOR_REVIEW_LIMITS.maxReasonLength)
+                    : "The story director rejected this proposal.";
+                reviewRejectReasons.set(index, reason);
+              }
+            }
+          }
+        }
+
+        const approvedCommands: ProposedCommand[] = [];
+        const approvedDeltas: StateDelta[] = [];
+        for (const entry of prepared.commands) {
+          if (entry.reviewIndex === undefined) {
+            approvedCommands.push(entry.hydrated);
+            continue;
+          }
+          const index = entry.reviewIndex;
+          if (approvedIndices.has(index) && !reviewRejectReasons.has(index)) {
+            approvedCommands.push(entry.hydrated);
+          } else {
+            rejection.push({
+              kind: "command",
+              item: entry.original,
+              reason:
+                reviewRejectReasons.get(index) ?? "The story director did not approve this action.",
+            });
+          }
+        }
+        for (const entry of prepared.deltas) {
+          const index = entry.reviewIndex;
+          if (index !== undefined && approvedIndices.has(index) && !reviewRejectReasons.has(index)) {
+            approvedDeltas.push(entry.delta);
+          } else {
+            rejection.push({
+              kind: "delta",
+              item: entry.original,
+              reason:
+                (index !== undefined ? reviewRejectReasons.get(index) : undefined) ??
+                "The story director did not approve this state change.",
+            });
+          }
+        }
+
         guarded = this.guard.validate({
           beatBucket,
           playerId: player.playerId,
@@ -1952,10 +2491,10 @@ export class StoryEngine {
           maxPartyLevel: maxPartyLevel || undefined,
           partyStatus,
           activeNodes,
-          deltas: draft.stateDeltas,
-          commands: hydratedCommands,
+          deltas: approvedDeltas,
+          commands: approvedCommands,
         });
-        rejected = [...review.rejected, ...hydrationRejected, ...guarded.rejected];
+        rejected = [...rejection, ...guarded.rejected];
         output = rejected.length > 0
           ? await this.llm.respondToActionFeedback(microContext, draft, rejected, guarded.approvedCommands, {
               playerId: player.playerId,
@@ -2001,7 +2540,7 @@ export class StoryEngine {
       const shopMeta = npcSpec.shopId ? { shopId: npcSpec.shopId } : {};
       const forceClose = output.endConversation || turnNumber >= maxTurns;
       if (forceClose) {
-        this.emit("core:dialogue_update", {
+        this.emitEngine("core:dialogue_update", {
           playerId: player.playerId,
           actorId,
           npcName: npcSpec.name,
@@ -2014,7 +2553,7 @@ export class StoryEngine {
           allowFreeText: false,
           ...shopMeta,
         });
-        this.emit("core:dialogue_close", {
+        this.emitEngine("core:dialogue_close", {
           playerId: player.playerId,
           actorId,
           reason: output.endConversation ? "ended" : "conversation_limit",
@@ -2027,7 +2566,7 @@ export class StoryEngine {
           ...output.choices.filter((c) => !c.id.startsWith("lead:")),
           ...offeredLeads.map((lead) => ({ id: `lead:${lead.id}`, label: lead.title })),
         ];
-        this.emit(cap, {
+        this.emitEngine(cap, {
           playerId: player.playerId,
           actorId,
           npcName: npcSpec.name,
@@ -2043,19 +2582,15 @@ export class StoryEngine {
       }
 
       for (const cmd of guarded.approvedCommands) {
-        const params = { ...cmd.params };
-        if (!params.playerId && (cmd.capability.includes("player") || cmd.capability.includes("heal") || cmd.capability.includes("give") || cmd.capability.includes("battle") || cmd.capability.includes("item") || cmd.capability.includes("currency") || cmd.capability.includes("balance"))) {
-          params.playerId = player.playerId;
-        }
-        if (!this.screenWorldOp(cmd.capability, params, caseId)) continue;
-        this.emit(cmd.capability, params);
+        if (!this.screenWorldOp(cmd.capability, cmd.params, caseId)) continue;
+        this.emitAuthorized(cmd.capability, cmd.params, "micro");
       }
 
       // Broadcast overhearing to nearby players
       const listeners = nearbyPlayerIds.filter((id) => id !== player.playerId);
       if (listeners.length > 0 && this.capabilities.isActive("core:overhear_notify")) {
         const excerpt = `${npcSpec.name} (to ${player.name}): "${output.spokenText.slice(0, 120)}"`;
-        this.emit("core:overhear_notify", {
+        this.emitEngine("core:overhear_notify", {
           playerIds: listeners,
           actorId,
           npcName: npcSpec.name,
@@ -2213,12 +2748,18 @@ export class StoryEngine {
       summary: `Plot transition ${node.id} --(${outcome.id})--> [${outcome.nextNodeIds.join(", ")}]`,
     });
 
-    this.executeStaticActions(outcome.actions, playerId, effectiveCaseId, { allyActor: allyTrigger });
+    this.executeStaticActions(outcome.actions, playerId, effectiveCaseId, {
+      allyActor: allyTrigger,
+      beatBucket: `beat:${node.id}`,
+    });
     for (const nextNode of newlyEntered) {
-      this.executeStaticActions(nextNode.entryActions, playerId, effectiveCaseId, { allyActor: allyTrigger });
+      this.executeStaticActions(nextNode.entryActions, playerId, effectiveCaseId, {
+        allyActor: allyTrigger,
+        beatBucket: `beat:${nextNode.id}`,
+      });
       if (!this.isAdditive() && nextNode.objectives[0] && this.capabilities.isActive("core:objective_notify")) {
         for (const p of this.db.listPlayers()) {
-          this.emit("core:objective_notify", {
+          this.emitEngine("core:objective_notify", {
             playerId: p.playerId,
             title: nextNode.objectives[0].title,
             description: nextNode.objectives[0].description,
@@ -2244,7 +2785,7 @@ export class StoryEngine {
     if (reachedEnding) {
       if (this.capabilities.isActive("core:waypoint_clear")) {
         for (const pid of recipients) {
-          this.emit("core:waypoint_clear", { playerId: pid });
+          this.emitEngine("core:waypoint_clear", { playerId: pid });
         }
       }
     } else if (newlyEntered.length > 0) {
@@ -2269,7 +2810,7 @@ export class StoryEngine {
         ? (this.db.getNpc(this.npcKey(effectiveCaseId, obj.actorId))?.zoneId ?? this.castMap.get(obj.actorId)?.homeZoneId)
         : undefined);
     if (!zoneId) return;
-    this.emit("core:waypoint_set", {
+    this.emitEngine("core:waypoint_set", {
       playerId,
       zoneId,
       label: obj.title,
@@ -2335,9 +2876,10 @@ export class StoryEngine {
 
   async runMacroNow(trigger: string, escalationDirective?: string, caseId?: string): Promise<void> {
     if (this.macroInFlight) return;
+    const effectiveCaseId = this.isAdditive() ? caseId : undefined;
+    if (!this.allowMacroTrigger(trigger, effectiveCaseId)) return;
     this.macroInFlight = true;
     try {
-      const effectiveCaseId = this.isAdditive() ? caseId : undefined;
       const w = this.getWorldState(effectiveCaseId);
       const activeNodes = this.getActiveNodes(effectiveCaseId);
       const npcs = this.isAdditive()
@@ -2396,7 +2938,10 @@ export class StoryEngine {
         caseId: effectiveCaseId,
         activeNodes,
         deltas: output.stateDeltas,
-        commands: output.proposedCommands.filter(c => c.capability === "core:world_announce"),
+        commands: output.proposedCommands.filter((cmd) => {
+          const policy = getCapabilityPolicy(cmd.capability);
+          return Boolean(policy && emitterAllowed(policy, "macro"));
+        }),
         outcomes: output.plotOutcomes,
       });
 
@@ -2417,7 +2962,7 @@ export class StoryEngine {
             if (this.capabilities.isActive("core:npc_assign_zone")) {
               if (this.screenWorldOp("core:npc_assign_zone", assignParams, effectiveCaseId)) {
                 npc.zoneId = upd.zoneId;
-                this.emit("core:npc_assign_zone", assignParams);
+                this.emitEngine("core:npc_assign_zone", assignParams);
               }
             } else {
               npc.zoneId = upd.zoneId;
@@ -2438,7 +2983,7 @@ export class StoryEngine {
 
       for (const cmd of guarded.approvedCommands) {
         if (!this.screenWorldOp(cmd.capability, cmd.params, effectiveCaseId)) continue;
-        this.emit(cmd.capability, cmd.params);
+        this.emitAuthorized(cmd.capability, cmd.params, "macro");
       }
 
       for (const prop of guarded.approvedOutcomes) {
@@ -2507,7 +3052,7 @@ export class StoryEngine {
         }
         const chronicle = this.db.recentChronicle(8, effectiveCaseId).map((c) => c.summary);
         const npcs = this.journalNpcs(this.caseNpcStates(effectiveCaseId), playerId);
-        this.emit("core:journal_sync", {
+        this.emitEngine("core:journal_sync", {
           playerId,
           storyTitle: this.pack.manifest.title,
           act: w.act,
@@ -2524,7 +3069,7 @@ export class StoryEngine {
         });
         return;
       }
-      this.emit("core:journal_sync", {
+      this.emitEngine("core:journal_sync", {
         playerId,
         storyTitle: this.pack.manifest.title,
         act: this.getWorldState().act,
@@ -2556,7 +3101,7 @@ export class StoryEngine {
     }
     const chronicle = [...(this.council?.notes(playerId) ?? []), ...this.db.recentChronicle(8).map(c => c.summary)];
     const npcs = this.journalNpcs(this.db.listNpcs(), playerId);
-    this.emit("core:journal_sync", {
+    this.emitEngine("core:journal_sync", {
       playerId,
       storyTitle: this.pack.manifest.title,
       act: w.act,

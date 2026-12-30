@@ -2,6 +2,7 @@ import type { ProposedCommand } from "../schema/agent-io.js";
 import type { PlotNode, StateDelta, StoryPack } from "../schema/story-pack.js";
 import type { GseDatabase } from "../memory/database.js";
 import type { CapabilityRegistry } from "./capability-registry.js";
+import { getCapabilityPolicy } from "./capability-policy.js";
 
 export interface GuardResult {
   approvedDeltas: StateDelta[];
@@ -119,14 +120,19 @@ export class BoundsGuard {
     let beatGrants = this.db.getBudget(beatBucket, "grants");
 
     for (const cmd of input.commands) {
+      const policy = getCapabilityPolicy(cmd.capability);
+      if (!policy) {
+        rejected.push({ kind: "command", item: cmd, reason: `Unknown capability '${cmd.capability}' is denied` });
+        continue;
+      }
       if (!this.capabilities.isActive(cmd.capability)) {
         rejected.push({ kind: "command", item: cmd, reason: `Capability '${cmd.capability}' is not active/allowed` });
         continue;
       }
       const params = { ...cmd.params };
 
-      // Protect canon entities from despawn
-      if (cmd.capability === "core:npc_despawn" && typeof params.actorId === "string" && protectedIds.has(params.actorId)) {
+      // Protect canon entities from despawn (policy-driven protected entity check).
+      if (policy.protectedEntities && typeof params.actorId === "string" && protectedIds.has(params.actorId)) {
         rejected.push({ kind: "command", item: cmd, reason: `Cannot despawn protected entity '${params.actorId}'` });
         continue;
       }
@@ -141,88 +147,99 @@ export class BoundsGuard {
         continue;
       }
 
-      // Party-dependent commands need at least one Pokémon
+      // Party-dependent capabilities are derived from the policy requirement tokens.
       if (
         input.partyStatus === "empty" &&
-        (cmd.capability === "cobblemon:start_trainer_battle" || cmd.capability === "cobblemon:heal_party")
+        (policy.requires ?? []).includes("party:nonempty")
       ) {
         rejected.push({ kind: "command", item: cmd, reason: `Player has no Pokémon; '${cmd.capability}' requires a party` });
         continue;
       }
 
-      // Spawn budgets & Pokemon level capping
-      if (cmd.capability === "cobblemon:spawn_pokemon") {
-        if (beatSpawns >= budgets.maxSpawnsPerBeat) {
-          rejected.push({ kind: "command", item: cmd, reason: `Beat spawn budget (${budgets.maxSpawnsPerBeat}) reached` });
-          continue;
+      // Budgets and clamps are driven by the policy's declared budget key.
+      switch (policy.budget) {
+        case "spawn": {
+          if (beatSpawns >= budgets.maxSpawnsPerBeat) {
+            rejected.push({ kind: "command", item: cmd, reason: `Beat spawn budget (${budgets.maxSpawnsPerBeat}) reached` });
+            continue;
+          }
+          const levelCap =
+            input.maxPartyLevel && input.maxPartyLevel > 0
+              ? Math.min(budgets.maxPokemonLevel, input.maxPartyLevel + budgets.maxLevelAboveParty)
+              : budgets.maxPokemonLevel;
+          if (typeof params.level === "number") {
+            params.level = Math.max(1, Math.min(levelCap, Math.floor(params.level)));
+          }
+          beatSpawns++;
+          this.db.incrementBudget(beatBucket, "spawns", 1);
+          break;
         }
-        const levelCap =
-          input.maxPartyLevel && input.maxPartyLevel > 0
-            ? Math.min(budgets.maxPokemonLevel, input.maxPartyLevel + budgets.maxLevelAboveParty)
-            : budgets.maxPokemonLevel;
-        if (typeof params.level === "number") {
-          params.level = Math.max(1, Math.min(levelCap, Math.floor(params.level)));
+        case "grant": {
+          if (beatGrants >= budgets.maxItemGrantsPerBeat) {
+            rejected.push({ kind: "command", item: cmd, reason: `Beat grant budget (${budgets.maxItemGrantsPerBeat}) reached` });
+            continue;
+          }
+          if (typeof params.count === "number") {
+            params.count = Math.max(1, Math.min(64, Math.floor(params.count)));
+          }
+          beatGrants++;
+          this.db.incrementBudget(beatBucket, "grants", 1);
+          break;
         }
-        beatSpawns++;
-        this.db.incrementBudget(beatBucket, "spawns", 1);
+        case "heal": {
+          // Per-player heal cooldown bucket (minute granularity)
+          const pid = typeof params.playerId === "string" ? params.playerId : input.playerId ?? "unknown";
+          const minuteBucket = `heal:${Math.floor(Date.now() / 60_000)}`;
+          const used = this.db.getBudget(minuteBucket, pid);
+          if (used >= budgets.maxHealPerPlayerMinutes) {
+            rejected.push({ kind: "command", item: cmd, reason: `Heal limit (${budgets.maxHealPerPlayerMinutes}/min) reached for ${pid}` });
+            continue;
+          }
+          this.db.incrementBudget(minuteBucket, pid, 1);
+          break;
+        }
+        case "currencyGrant": {
+          const rawAmt = typeof params.amount === "number" ? Math.floor(params.amount) : 0;
+          if (rawAmt <= 0) {
+            rejected.push({ kind: "command", item: cmd, reason: `${cmd.capability} requires positive integer amount` });
+            continue;
+          }
+          const beatCurrency = this.db.getBudget(beatBucket, "currency_granted");
+          const campaignCurrency = this.db.getBudget(campaignBucket, "currency_granted");
+          if (beatCurrency + rawAmt > budgets.maxCurrencyGrantPerBeat) {
+            rejected.push({
+              kind: "command",
+              item: cmd,
+              reason: `Beat currency grant cap (${budgets.maxCurrencyGrantPerBeat}) exceeded`,
+            });
+            continue;
+          }
+          if (campaignCurrency + rawAmt > budgets.maxCurrencyGrantPerCampaign) {
+            rejected.push({
+              kind: "command",
+              item: cmd,
+              reason: `Campaign currency grant cap (${budgets.maxCurrencyGrantPerCampaign}) exceeded`,
+            });
+            continue;
+          }
+          params.amount = rawAmt;
+          this.db.incrementBudget(beatBucket, "currency_granted", rawAmt);
+          this.db.incrementBudget(campaignBucket, "currency_granted", rawAmt);
+          break;
+        }
+        case "shopDiscount": {
+          const rawMult = typeof params.multiplier === "number" ? params.multiplier : 1.0;
+          params.multiplier = Math.max(
+            budgets.minShopPriceMultiplier,
+            Math.min(budgets.maxShopPriceMultiplier, rawMult),
+          );
+          break;
+        }
+        default:
+          break;
       }
 
-      // Item/Pokemon grant budgets
-      if (cmd.capability === "core:item_grant" || cmd.capability === "cobblemon:give_item" || cmd.capability === "cobblemon:give_pokemon") {
-        if (beatGrants >= budgets.maxItemGrantsPerBeat) {
-          rejected.push({ kind: "command", item: cmd, reason: `Beat grant budget (${budgets.maxItemGrantsPerBeat}) reached` });
-          continue;
-        }
-        if (typeof params.count === "number") {
-          params.count = Math.max(1, Math.min(64, Math.floor(params.count)));
-        }
-        beatGrants++;
-        this.db.incrementBudget(beatBucket, "grants", 1);
-      }
-
-      // Per-player heal cooldown bucket (minute granularity)
-      if (cmd.capability === "cobblemon:heal_party") {
-        const pid = typeof params.playerId === "string" ? params.playerId : input.playerId ?? "unknown";
-        const minuteBucket = `heal:${Math.floor(Date.now() / 60_000)}`;
-        const used = this.db.getBudget(minuteBucket, pid);
-        if (used >= budgets.maxHealPerPlayerMinutes) {
-          rejected.push({ kind: "command", item: cmd, reason: `Heal limit (${budgets.maxHealPerPlayerMinutes}/min) reached for ${pid}` });
-          continue;
-        }
-        this.db.incrementBudget(minuteBucket, pid, 1);
-      }
-
-      // Economy currency grant caps (case-scoped in additive mode)
-      if (cmd.capability === "econ:grant_currency") {
-        const rawAmt = typeof params.amount === "number" ? Math.floor(params.amount) : 0;
-        if (rawAmt <= 0) {
-          rejected.push({ kind: "command", item: cmd, reason: "econ:grant_currency requires positive integer amount" });
-          continue;
-        }
-        const beatCurrency = this.db.getBudget(beatBucket, "currency_granted");
-        const campaignCurrency = this.db.getBudget(campaignBucket, "currency_granted");
-        if (beatCurrency + rawAmt > budgets.maxCurrencyGrantPerBeat) {
-          rejected.push({
-            kind: "command",
-            item: cmd,
-            reason: `Beat currency grant cap (${budgets.maxCurrencyGrantPerBeat}) exceeded`,
-          });
-          continue;
-        }
-        if (campaignCurrency + rawAmt > budgets.maxCurrencyGrantPerCampaign) {
-          rejected.push({
-            kind: "command",
-            item: cmd,
-            reason: `Campaign currency grant cap (${budgets.maxCurrencyGrantPerCampaign}) exceeded`,
-          });
-          continue;
-        }
-        params.amount = rawAmt;
-        this.db.incrementBudget(beatBucket, "currency_granted", rawAmt);
-        this.db.incrementBudget(campaignBucket, "currency_granted", rawAmt);
-      }
-
-      // Economy charge validation (never negative amount)
+      // Currency debits never accept a non-positive amount.
       if (cmd.capability === "econ:charge_currency") {
         const rawAmt = typeof params.amount === "number" ? Math.floor(params.amount) : 0;
         if (rawAmt <= 0) {
@@ -230,15 +247,6 @@ export class BoundsGuard {
           continue;
         }
         params.amount = rawAmt;
-      }
-
-      // Shop discount multiplier clamping
-      if (cmd.capability === "shop:set_discount") {
-        const rawMult = typeof params.multiplier === "number" ? params.multiplier : 1.0;
-        params.multiplier = Math.max(
-          budgets.minShopPriceMultiplier,
-          Math.min(budgets.maxShopPriceMultiplier, rawMult),
-        );
       }
 
       approvedCommands.push({ capability: cmd.capability, params });

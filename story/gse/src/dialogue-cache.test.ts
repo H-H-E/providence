@@ -1128,6 +1128,31 @@ describe("engine dialogue cache gates", () => {
     }
   });
 
+  it("gate 3: does not cache replies whose state proposals require director review", async () => {
+    const g = engineSim({ env: LIVE_ENV });
+    const { calls } = stubLive(
+      npcOutput({
+        spokenText: "Let me patch up your team.",
+        proposedCommands: [
+          { capability: "cobblemon:heal_party", params: { playerId: "p1" } },
+        ],
+        memoryNote: "Healed the party.",
+      }),
+    );
+    try {
+      await g.connect();
+      await g.send(0, "dialogue.choice", { choiceId: "heal", label: "Heal my party" }, "innkeeper");
+      const afterFirst = calls.length;
+      expect(afterFirst).toBeGreaterThan(0);
+      await g.send(0, "dialogue.choice", { choiceId: "heal", label: "Heal my party" }, "innkeeper");
+      expect(calls.length).toBeGreaterThan(afterFirst);
+      expect(g.db.dialogueCacheStats()).toEqual({ entries: 0, bytes: 0 });
+      expect(g.engine.auditLog.filter((entry) => entry.source === "cache")).toHaveLength(0);
+    } finally {
+      g.engine.db.close();
+    }
+  });
+
   it("gate 3: cached hit applies relationship delta and flow without duplicating its memory note", async () => {
     const g = engineSim({ env: LIVE_ENV });
     const { calls } = stubLive(

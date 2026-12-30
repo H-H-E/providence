@@ -54,34 +54,34 @@ describe("Phase 5 generic seams", () => {
       const player = g.engine.db.getPlayer("user-0")!;
       const capabilities = [
         {
-          id: "test:shop_action",
+          id: "shop:open_shop",
           description: "Open shop",
           parameters: {},
           whenToUse: "SHOP_TRIGGER_SENTENCE",
           requires: ["npc:shop"],
         },
         {
-          id: "test:trainer_action",
+          id: "cobblemon:start_trainer_battle",
           description: "Battle",
           parameters: {},
           whenToUse: "TRAINER_TRIGGER_SENTENCE",
           requires: ["npc:trainerProfile"],
         },
         {
-          id: "test:party_action",
+          id: "cobblemon:heal_party",
           description: "Heal",
           parameters: {},
           whenToUse: "PARTY_TRIGGER_SENTENCE",
           requires: ["party:nonempty"],
         },
         {
-          id: "test:unknown_req",
+          id: "ars:unlock_glyph",
           description: "Mystery",
           parameters: {},
           whenToUse: "UNKNOWN_REQ_SENTENCE",
           requires: ["future:token"],
         },
-        { id: "test:no_meta", description: "Unannotated", parameters: {} },
+        { id: "irons:teach_spell", description: "Unannotated", parameters: {} },
       ];
 
       const micro = buildMicroBaseMessages(
@@ -91,7 +91,7 @@ describe("Phase 5 generic seams", () => {
       expect(micro.user).not.toContain("TRAINER_TRIGGER_SENTENCE");
       expect(micro.user).toContain("PARTY_TRIGGER_SENTENCE");
       expect(micro.user).not.toContain("UNKNOWN_REQ_SENTENCE");
-      expect(micro.user).not.toContain("test:no_meta");
+      expect(micro.user).not.toContain("irons:teach_spell");
 
       const emptyParty = buildMicroBaseMessages(
         microContext(pack, npcSpec, npcState, player, capabilities, "empty"),
@@ -118,7 +118,7 @@ describe("Phase 5 generic seams", () => {
       );
 
       const parsed = CapabilityDescriptorSchema.parse({
-        id: "test:bogus_req",
+        id: "cobblemon:heal_party",
         description: "Bogus requirement token",
         whenToUse: "Do the thing.",
         requires: ["npc:shop", "future:token"],

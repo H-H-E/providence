@@ -6,6 +6,7 @@ import {
   type StateDelta,
 } from "../schema/story-pack.js";
 import { isCapabilityAllowed } from "../engine/patterns.js";
+import { emitterAllowed, getCapabilityPolicy } from "../engine/capability-policy.js";
 
 export interface ValidationIssue {
   severity: "error" | "warning";
@@ -134,6 +135,7 @@ function bindingLiteralMatches(declared: DeclaredVar, value: unknown): boolean {
 export function validateStoryPack(pack: StoryPack): ValidationReport {
   const errors: ValidationIssue[] = [];
   const warnings: ValidationIssue[] = [];
+  const { allowlist, denylist } = pack.bounds.capabilities;
 
   const zoneIds = new Set<string>();
   for (const z of pack.zones) {
@@ -226,6 +228,82 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
             message: `Trainer '${c.id}' roster species '${slot.species}' level ${slot.level} exceeds maxPokemonLevel ${pack.bounds.capabilities.budgets.maxPokemonLevel}.`,
           });
         }
+      }
+    }
+    if (c.capabilities === undefined) {
+      warnings.push({
+        severity: "warning",
+        code: "CAPABILITY_ALLOWLIST_OMITTED",
+        location: `cast.${c.id}.capabilities`,
+        message: `Cast member '${c.id}' omits explicit capabilities; legacy allow behavior applies. Add capabilities for least-privilege NPC actions.`,
+      });
+    } else {
+      const assigned = new Set(c.capabilities);
+      for (const capabilityId of c.capabilities) {
+        const location = `cast.${c.id}.capabilities`;
+        const policy = getCapabilityPolicy(capabilityId);
+        if (!policy) {
+          errors.push({
+            severity: "error",
+            code: "UNKNOWN_CAPABILITY",
+            location,
+            message: `Cast member '${c.id}' assigns unknown capability '${capabilityId}'.`,
+          });
+          continue;
+        }
+        if (!emitterAllowed(policy, "micro")) {
+          errors.push({
+            severity: "error",
+            code: "CAPABILITY_EMITTER_DISALLOWED",
+            location,
+            message: `Cast member '${c.id}' assigns '${capabilityId}' which the micro emitter may not use.`,
+          });
+        } else if (!isCapabilityAllowed(capabilityId, allowlist, denylist)) {
+          errors.push({
+            severity: "error",
+            code: "CAPABILITY_EMITTER_DISALLOWED",
+            location,
+            message: `Cast member '${c.id}' assigns '${capabilityId}' which bounds.capabilities disallows.`,
+          });
+        }
+        for (const setup of policy.setup ?? []) {
+          if (setup === "cast.shopId" && !c.shopId) {
+            errors.push({
+              severity: "error",
+              code: "CAPABILITY_SETUP_MISSING",
+              location,
+              message: `Cast member '${c.id}' assigns '${capabilityId}' but is missing cast.shopId.`,
+            });
+          }
+          if (setup === "cast.trainerProfile" && !c.trainerProfile) {
+            errors.push({
+              severity: "error",
+              code: "CAPABILITY_SETUP_MISSING",
+              location,
+              message: `Cast member '${c.id}' assigns '${capabilityId}' but is missing cast.trainerProfile.`,
+            });
+          }
+        }
+      }
+      // CAPABILITY_NOT_ASSIGNED_TO_CAST: when a cast member has an explicit
+      // allowlist, remind authors of the capabilities implied by its configured
+      // shop/trainer hooks so those hooks stay usable (an omission is a warning,
+      // not an error, because an author may deliberately keep an NPC non-interactive).
+      if (c.shopId && !assigned.has("shop:open_shop")) {
+        warnings.push({
+          severity: "warning",
+          code: "CAPABILITY_NOT_ASSIGNED_TO_CAST",
+          location: `cast.${c.id}.capabilities`,
+          message: `Cast member '${c.id}' runs shop '${c.shopId}' but does not assign 'shop:open_shop'.`,
+        });
+      }
+      if (c.trainerProfile && !assigned.has("cobblemon:start_trainer_battle")) {
+        warnings.push({
+          severity: "warning",
+          code: "CAPABILITY_NOT_ASSIGNED_TO_CAST",
+          location: `cast.${c.id}.capabilities`,
+          message: `Cast member '${c.id}' defines a trainerProfile but does not assign 'cobblemon:start_trainer_battle'.`,
+        });
       }
     }
   }
@@ -643,7 +721,6 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
     }
   }
 
-  const { allowlist, denylist } = pack.bounds.capabilities;
   for (const node of pack.plot.nodes) {
     for (const action of node.entryActions) {
       if (!isCapabilityAllowed(action.capability, allowlist, denylist)) {
@@ -652,6 +729,22 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
           code: "DISALLOWED_CAPABILITY",
           location: `plot.${node.id}.entryActions`,
           message: `Action capability '${action.capability}' is not allowed by bounds.capabilities.`,
+        });
+      }
+      const policy = getCapabilityPolicy(action.capability);
+      if (!policy) {
+        errors.push({
+          severity: "error",
+          code: "UNKNOWN_CAPABILITY",
+          location: `plot.${node.id}.entryActions`,
+          message: `Static action capability '${action.capability}' is not defined in the capability policy catalogue.`,
+        });
+      } else if (!emitterAllowed(policy, "pack")) {
+        errors.push({
+          severity: "error",
+          code: "CAPABILITY_EMITTER_DISALLOWED",
+          location: `plot.${node.id}.entryActions`,
+          message: `Static action capability '${action.capability}' is not allowed for the pack emitter.`,
         });
       }
     }
@@ -717,6 +810,22 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
             code: "DISALLOWED_CAPABILITY",
             location: `plot.${node.id}.${o.id}.actions`,
             message: `Outcome action capability '${action.capability}' is not allowed by bounds.capabilities.`,
+          });
+        }
+        const policy = getCapabilityPolicy(action.capability);
+        if (!policy) {
+          errors.push({
+            severity: "error",
+            code: "UNKNOWN_CAPABILITY",
+            location: `plot.${node.id}.${o.id}.actions`,
+            message: `Static action capability '${action.capability}' is not defined in the capability policy catalogue.`,
+          });
+        } else if (!emitterAllowed(policy, "pack")) {
+          errors.push({
+            severity: "error",
+            code: "CAPABILITY_EMITTER_DISALLOWED",
+            location: `plot.${node.id}.${o.id}.actions`,
+            message: `Static action capability '${action.capability}' is not allowed for the pack emitter.`,
           });
         }
       }
