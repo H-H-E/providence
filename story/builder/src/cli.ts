@@ -32,6 +32,7 @@ function printHelp(): void {
     console.log("");
   }
   console.log("Global options: --cwd <dir>, --input '<json object>'");
+  console.log("MCP server: providence-builder mcp [--cwd <dir>] (stdio transport)");
 }
 
 function typeNameOf(schema: unknown): string {
@@ -242,6 +243,15 @@ async function main(): Promise<void> {
     const token = argv[cwdIdx]!;
     const value = token === "--cwd" ? argv[cwdIdx + 1] : token.slice("--cwd=".length);
     if (value) cwd = resolve(cwd, value);
+  }
+  if (argv[0] === "mcp") {
+    if (argv.includes("--help") || argv.includes("-h")) {
+      console.log("Usage: providence-builder mcp [--cwd <dir>]\n\nStart the MCP stdio server. Tools mirror the CLI commands; resources expose project docs, schema and reports.");
+      return;
+    }
+    const { startMcpServer } = await import("./mcp/server.js");
+    await startMcpServer({ cwd });
+    return;
   }
   let parsed: ParsedCli | { help: true };
   try {
