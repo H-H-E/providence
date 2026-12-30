@@ -16,6 +16,8 @@ export const DevConfigSchema = z.object({
   modsDir: z.string().min(1).optional(),
   /** Override for the dev instance's saves directory. */
   savesDir: z.string().min(1).optional(),
+  /** Dev world folder under saves/ (auto-detected when exactly one world exists). */
+  world: z.string().min(1).optional(),
   /** Auto-op the locally signed-in PrismLauncher account in the dev world only. */
   autoOp: z.boolean().default(true),
 });
