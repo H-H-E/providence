@@ -1,0 +1,15 @@
+prices:
+  minecraft:bread: 2
+  minecraft:lantern: 7
+  minecraft:stick: 1
+  minecraft:string: 1
+recipes:
+  - id: sail_patch
+    type: shapeless
+    ingredients:
+      - minecraft:string
+      - minecraft:string
+      - minecraft:stick
+    result:
+      item: minecraft:lantern
+      count: 1

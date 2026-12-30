@@ -1,0 +1,10 @@
+schema: 1
+dev:
+  instance: gse-test
+  autoOp: true
+balance:
+  itemDumps: []
+  recipeDumps: []
+  parseModJars: true
+outputs:
+  dir: generated

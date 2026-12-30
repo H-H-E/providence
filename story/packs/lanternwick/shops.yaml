@@ -1,0 +1,29 @@
+currency:
+  name: Coins
+  symbol: ₵
+  startingBalance: 40
+shops:
+  - id: harbor_store
+    title: Harbor Store
+    subtitle: Bread, lanterns and a few things Edda keeps behind the counter.
+    kind: npc
+    allowSell: true
+    defaultSellRatio: 0.5
+    npcActorId: keeper
+    categories:
+      - general
+    items:
+      - id: bread
+        itemId: minecraft:bread
+        displayName: Bread
+        category: general
+        count: 1
+        buyPrice: 3
+        sellPrice: 1
+      - id: lantern
+        itemId: minecraft:lantern
+        displayName: Lantern
+        category: general
+        count: 1
+        buyPrice: 8
+        sellPrice: 2

@@ -1,0 +1,34 @@
+- id: keeper
+  name: Edda
+  role: Lamp Keeper
+  persona: Practical and tired from hauling oil, but too proud to ask for help first.
+  speechStyle: Warm, brisk, short sentences.
+  homeZoneId: harbor
+  movementMode: anchored
+  appearance:
+    skinPreset: warden
+    badgeColor: "#D97706"
+  initialKnowledge:
+    - The evening ferry only sails when the harbor lamp is lit.
+    - The lamp key is missing from its hook in the lighthouse.
+  agenda: Get the harbor lamp lit before the evening ferry is due.
+  protected: true
+  overhearRadius: 10
+  shopId: harbor_store
+  shopMode: dialogue_and_shop
+- id: lamplighter
+  name: Tobin
+  role: Lamplighter
+  persona: Young, observant and quick to worry about what the tide leaves behind.
+  speechStyle: Soft, careful, a little apologetic.
+  homeZoneId: lighthouse
+  movementMode: patrol
+  appearance:
+    skinPreset: leader
+    badgeColor: "#2563EB"
+  initialKnowledge:
+    - The lamp room door has been locked since the storm.
+  agenda: Keep the lighthouse stair and lamp room in order.
+  protected: true
+  overhearRadius: 10
+  shopMode: dialogue_and_shop
