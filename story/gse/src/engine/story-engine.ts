@@ -1,7 +1,7 @@
 import { Council } from "../campaigns/council.js";
 import type { Campaign } from "../campaigns/adapt.js";
 import { randomUUID } from "node:crypto";
-import type { ActionSpec, CastMember, Lead, OutcomeSpec, PlotNode, StateDelta, StoryPack } from "../schema/story-pack.js";
+import type { ActionSpec, CastMember, DeclaredVar, EventBinding, Lead, OutcomeSpec, PlotNode, StateDelta, StoryPack } from "../schema/story-pack.js";
 import type { ProposedCommand } from "../schema/agent-io.js";
 import type { CommandMessage, EventMessage, ModToGseMessage, GseToModMessage } from "../schema/protocol.js";
 import { GseDatabase, type CaseRow, type NpcStateRow, type PlayerThreadRow } from "../memory/database.js";
@@ -30,6 +30,112 @@ function aliasPlayer(p: PlayerThreadRow, name: string): PlayerThreadRow {
 
 function intent(text: string): string {
   return text.toLowerCase().match(/\b(heal|battle|challenge|help|goodbye|ask_clue|clue|hello)\b/)?.[1] ?? "talk";
+}
+
+type BindingScalar = string | number | boolean;
+
+function bindingScalarMatches(actual: unknown, expected: BindingScalar): boolean {
+  if (actual === expected) return true;
+  if (typeof actual === "number" && typeof expected === "string") {
+    if (expected.trim() === "") return false;
+    const n = Number(expected);
+    return Number.isFinite(n) && n === actual;
+  }
+  if (typeof actual === "string" && typeof expected === "number") {
+    if (actual.trim() === "") return false;
+    const n = Number(actual);
+    return Number.isFinite(n) && n === expected;
+  }
+  return false;
+}
+
+function eventBindingMatches(binding: EventBinding, subject: Record<string, unknown>): boolean {
+  if (!binding.match) return true;
+  return Object.entries(binding.match).every(([key, expected]) => {
+    const actual = subject[key];
+    if (Array.isArray(expected)) {
+      return expected.some((candidate) => bindingScalarMatches(actual, candidate));
+    }
+    return bindingScalarMatches(actual, expected);
+  });
+}
+
+function coerceBindingValue(
+  value: unknown,
+  declared: DeclaredVar,
+): { ok: true; value: BindingScalar } | { ok: false } {
+  switch (declared.type) {
+    case "boolean":
+      if (typeof value === "boolean") return { ok: true, value };
+      if (typeof value === "string") {
+        const normalized = value.trim().toLowerCase();
+        if (normalized === "true") return { ok: true, value: true };
+        if (normalized === "false") return { ok: true, value: false };
+      }
+      if (value === 1 || value === 0) return { ok: true, value: value === 1 };
+      return { ok: false };
+    case "number": {
+      if (typeof value === "number" && Number.isFinite(value)) return { ok: true, value };
+      if (typeof value === "string" && value.trim() !== "") {
+        const n = Number(value);
+        if (Number.isFinite(n)) return { ok: true, value: n };
+      }
+      return { ok: false };
+    }
+    case "string":
+      if (typeof value === "string") return { ok: true, value };
+      if (typeof value === "number" || typeof value === "boolean") return { ok: true, value: String(value) };
+      return { ok: false };
+    case "enum":
+      if (typeof value === "string" && declared.values?.includes(value)) return { ok: true, value };
+      return { ok: false };
+  }
+}
+
+function resolveBindingSetValue(
+  raw: BindingScalar | undefined,
+  declared: DeclaredVar,
+  subject: Record<string, unknown>,
+): { ok: true; value: BindingScalar } | { ok: false } {
+  if (raw === undefined) return coerceBindingValue(true, declared);
+  if (typeof raw === "string" && raw.startsWith("$payload.")) {
+    const path = raw.slice("$payload.".length).split(".").filter(Boolean);
+    let current: unknown = subject;
+    for (const segment of path) {
+      if (!current || typeof current !== "object" || Array.isArray(current)) {
+        current = undefined;
+        break;
+      }
+      const record = current as Record<string, unknown>;
+      if (!(segment in record)) {
+        current = undefined;
+        break;
+      }
+      current = record[segment];
+    }
+    if (current === undefined || current === null) return { ok: false };
+    return coerceBindingValue(current, declared);
+  }
+  return coerceBindingValue(raw, declared);
+}
+
+function sanitizeStatKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 64)
+    .replace(/^_+|_+$/g, "");
+}
+
+function parseStatNumber(raw: unknown): number | undefined {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n;
+  }
+  return undefined;
 }
 
 /**
@@ -309,6 +415,7 @@ export class StoryEngine {
       badges: [],
       advancements: [],
       craftHistory: [],
+      stats: {},
       updatedAt: Date.now(),
     };
     this.db.upsertPlayer(created);
@@ -648,11 +755,133 @@ export class StoryEngine {
     return true;
   }
 
+  /**
+   * Evaluates declarative bounds.events bindings for this event. Binding facts
+   * use the same declared-state plumbing/clipping rules as plot stateDeltas.
+   * Additive mode requires the acting player to have an open case; legacy mode
+   * requires an active council. Persistence is scoped to `case:<id>` or `legacy`.
+   */
+  private evaluateEventBindings(
+    event: EventMessage,
+    player: PlayerThreadRow | undefined,
+    caseId: string | undefined,
+  ): void {
+    const bindings = this.pack.bounds.events;
+    if (bindings.length === 0) return;
+    if (this.isAdditive()) {
+      if (!caseId || !player) return;
+    } else if (!this.council) {
+      return;
+    }
+
+    const subject: Record<string, unknown> = {
+      ...event.payload,
+      eventType: event.eventType,
+      zoneId: event.zoneId ?? event.payload.zoneId,
+      actorId: event.actorId ?? event.payload.actorId,
+    };
+    const scopeKey = this.isAdditive() ? `case:${caseId}` : "legacy";
+    const now = Date.now();
+    const world = this.getWorldState(caseId);
+    let firedAny = false;
+
+    for (let index = 0; index < bindings.length; index++) {
+      const binding = bindings[index]!;
+      if (binding.on !== event.eventType) continue;
+      if (!eventBindingMatches(binding, subject)) continue;
+
+      const bindingKey = String(index);
+      const triggerState = this.db.getEventBinding(scopeKey, bindingKey);
+      if (binding.once && triggerState.count >= 1) continue;
+      if (binding.maxTriggers !== undefined && triggerState.count >= binding.maxTriggers) continue;
+      if (
+        binding.cooldownSec !== undefined &&
+        binding.cooldownSec > 0 &&
+        triggerState.lastAt !== null &&
+        now - triggerState.lastAt < binding.cooldownSec * 1000
+      ) {
+        continue;
+      }
+
+      const deltas: StateDelta[] = [];
+      let skip = false;
+
+      if (binding.set) {
+        const declared = this.pack.bounds.statePolicy.declared[binding.set.key];
+        if (!declared || (binding.set.scope === "player" && !player)) {
+          skip = true;
+        } else {
+          const resolved = resolveBindingSetValue(binding.set.value, declared, subject);
+          if (!resolved.ok) {
+            skip = true;
+          } else {
+            deltas.push({
+              scope: binding.set.scope,
+              key: binding.set.key,
+              op: "set",
+              value: resolved.value,
+              reason: `event binding (${event.eventType})`,
+            });
+          }
+        }
+      }
+      if (!skip && binding.increment) {
+        const declared = this.pack.bounds.statePolicy.declared[binding.increment.key];
+        const by = binding.increment.by ?? 1;
+        if (
+          !declared ||
+          declared.type !== "number" ||
+          (binding.increment.scope === "player" && !player) ||
+          typeof by !== "number" ||
+          !Number.isFinite(by)
+        ) {
+          skip = true;
+        } else {
+          deltas.push({
+            scope: binding.increment.scope,
+            key: binding.increment.key,
+            op: "increment",
+            value: by,
+            reason: `event binding (${event.eventType})`,
+          });
+        }
+      }
+      if (skip) continue;
+
+      this.db.transaction(() => {
+        if (deltas.length > 0) this.applyStateDeltas(deltas, player?.playerId, caseId);
+        if (binding.chronicle) {
+          this.db.addChronicle(
+            world.act,
+            "event_binding",
+            binding.chronicle,
+            ["binding", event.eventType],
+            world.activeNodeIds[0] ?? null,
+            player ? [player.playerId] : [],
+            caseId ?? null,
+          );
+        }
+        this.db.bumpEventBinding(scopeKey, bindingKey, now);
+      });
+      firedAny = true;
+      this.audit({
+        timestamp: now,
+        source: "deterministic",
+        summary: `Event binding #${index} fired on ${event.eventType}`,
+      });
+    }
+
+    if (firedAny) {
+      this.evaluateTransitions(player?.playerId, caseId);
+    }
+  }
+
   /** Main event handler: deterministic rules run first; LLMs are invoked only when needed. */
   async handleEvent(event: EventMessage): Promise<void> {
     const player = event.playerId ? this.ensurePlayer(event.playerId, event.playerName) : undefined;
     const caseId = this.isAdditive() ? this.currentCaseId(player?.playerId) : undefined;
     const w = this.getWorldState(caseId);
+    this.evaluateEventBindings(event, player, caseId);
 
     if (event.eventType.startsWith("council.")) {
       if (!this.campaign || !player) return;
@@ -972,6 +1201,23 @@ export class StoryEngine {
             if (this.isAdditive()) this.syncJournal(player.playerId, caseId);
           }
         }
+        return;
+      }
+
+      case "core:player_stat": {
+        if (player) {
+          const rawKey = typeof event.payload.key === "string" ? event.payload.key : "";
+          const key = sanitizeStatKey(rawKey);
+          const delta = parseStatNumber(event.payload.delta);
+          const value = parseStatNumber(event.payload.value);
+          if (key && (delta !== undefined || value !== undefined)) {
+            const next = delta !== undefined ? (player.stats[key] ?? 0) + delta : value!;
+            player.stats = { ...player.stats, [key]: next };
+            player.updatedAt = Date.now();
+            this.db.upsertPlayer(player);
+          }
+        }
+        this.evaluateTransitions(player?.playerId, caseId);
         return;
       }
 

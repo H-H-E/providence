@@ -41,6 +41,41 @@ export const EscalationRuleSchema = z.object({
   directive: z.string().min(1),
 });
 
+export const EventBindingMatchValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.array(z.union([z.string(), z.number()])),
+]);
+export type EventBindingMatchValue = z.infer<typeof EventBindingMatchValueSchema>;
+
+export const EventBindingSetSchema = z.object({
+  scope: z.enum(["world", "player"]),
+  key: z.string().min(1),
+  /** Optional for boolean flags (defaults to true); may be `$payload.<path>`. */
+  value: z.union([z.boolean(), z.number(), z.string()]).optional(),
+});
+export type EventBindingSet = z.infer<typeof EventBindingSetSchema>;
+
+export const EventBindingIncrementSchema = z.object({
+  scope: z.enum(["world", "player"]),
+  key: z.string().min(1),
+  by: z.number().finite().optional(),
+});
+export type EventBindingIncrement = z.infer<typeof EventBindingIncrementSchema>;
+
+export const EventBindingSchema = z.object({
+  on: z.string().min(1),
+  match: z.record(z.string(), EventBindingMatchValueSchema).optional(),
+  set: EventBindingSetSchema.optional(),
+  increment: EventBindingIncrementSchema.optional(),
+  once: z.boolean().default(false),
+  maxTriggers: z.number().int().min(0).optional(),
+  cooldownSec: z.number().min(0).optional(),
+  chronicle: z.string().min(1).optional(),
+});
+export type EventBinding = z.infer<typeof EventBindingSchema>;
+
 export const BoundsSchema = z.object({
   canon: z.object({
     facts: z.array(CanonFactSchema).default([]),
@@ -54,7 +89,9 @@ export const BoundsSchema = z.object({
     budgets: z.object({
       maxSpawnsPerBeat: z.number().int().min(0).default(4),
       maxItemGrantsPerBeat: z.number().int().min(0).default(6),
+      /** @deprecated Legacy Cobblemon level cap; still honored. Prefer pack extensions. */
       maxPokemonLevel: z.number().int().min(1).max(100).default(100),
+      /** @deprecated Legacy Cobblemon party-relative level cap; still honored. Prefer pack extensions. */
       maxLevelAboveParty: z.number().int().min(0).max(50).default(6),
       maxHealPerPlayerMinutes: z.number().int().min(0).default(2),
       maxCurrencyGrantPerBeat: z.number().int().min(0).default(5000),
@@ -75,6 +112,11 @@ export const BoundsSchema = z.object({
       maxStringLength: z.number().int().min(16).max(2048).default(240),
     }).default({}),
   }),
+  /**
+   * Declarative event -> fact bindings. Facts written here use the same
+   * declared state plumbing/clipping rules as plot stateDeltas.
+   */
+  events: z.array(EventBindingSchema).default([]),
   convergence: z.object({
     defaultNudgeDelaySec: z.number().int().min(10).default(300),
     maxEscalationTier: z.number().int().min(1).max(10).default(3),
@@ -167,7 +209,10 @@ export const CastMemberSchema = z.object({
   overhearRadius: z.number().min(2).max(48).default(10),
   shopId: z.string().regex(/^[a-z0-9_-]+$/).optional(),
   shopMode: z.enum(["direct", "dialogue_and_shop"]).default("dialogue_and_shop"),
+  /** @deprecated Legacy Cobblemon trainer definition; still supported. Prefer extensions. */
   trainerProfile: TrainerProfileSchema.optional(),
+  /** Adapter/mod-specific data; ignored by the core validator. */
+  extensions: z.record(z.string(), z.unknown()).optional(),
 });
 export type CastMember = z.infer<typeof CastMemberSchema>;
 
@@ -321,11 +366,14 @@ export const MapSettingsSchema = z.object({
     defaultOverhearRadius: z.number().min(2).max(48).default(10),
     zoneRules: z.array(NpcZoneSpawnRuleSchema).default([]),
   }).default({}),
+  /** @deprecated Legacy Cobblemon spawn rules; still supported. Prefer extensions. */
   cobblemonSpawning: z.object({
     enabled: z.boolean().default(true),
     globalLevelCap: z.number().int().min(1).max(100).optional(),
     zoneRules: z.array(CobblemonZoneSpawnRuleSchema).default([]),
   }).default({}),
+  /** Adapter/mod-specific data; ignored by the core validator. */
+  extensions: z.record(z.string(), z.unknown()).optional(),
 });
 export type MapSettings = z.infer<typeof MapSettingsSchema>;
 
@@ -387,6 +435,8 @@ export const StoryPackSchema = z.object({
   leads: z.array(LeadSchema).default([]),
   map: MapSettingsSchema.optional(),
   shops: ShopsConfigSchema.optional(),
+  /** Adapter/mod-specific data; ignored by the core validator. */
+  extensions: z.record(z.string(), z.unknown()).optional(),
 });
 export type StoryPack = z.infer<typeof StoryPackSchema>;
 

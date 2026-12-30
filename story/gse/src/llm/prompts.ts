@@ -2,6 +2,14 @@ import type { NpcResponderOutput } from "../schema/agent-io.js";
 import type { CastMember, PlotNode, StoryPack } from "../schema/story-pack.js";
 import type { ChronicleRow, NpcMemoryRow, NpcStateRow, PlayerThreadRow } from "../memory/database.js";
 
+export interface PromptCapability {
+  id: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  whenToUse?: string;
+  requires?: string[];
+}
+
 export interface MacroPromptContext {
   pack: StoryPack;
   act: number;
@@ -12,7 +20,7 @@ export interface MacroPromptContext {
   npcs: NpcStateRow[];
   players: PlayerThreadRow[];
   chronicle: ChronicleRow[];
-  capabilities: Array<{ id: string; description: string; parameters: Record<string, unknown> }>;
+  capabilities: PromptCapability[];
   escalationDirective?: string;
 }
 
@@ -28,7 +36,7 @@ export interface MicroPromptContext {
   npcMemory: NpcMemoryRow[];
   chronicle: ChronicleRow[];
   worldFacts: Array<{ key: string; kind: string; value: unknown }>;
-  capabilities: Array<{ id: string; description: string; parameters: Record<string, unknown> }>;
+  capabilities: PromptCapability[];
   relationship: number;
   /** Leads this NPC can offer right now (deterministic choices are appended by the engine). */
   offeredLeads?: Array<{ id: string; title: string }>;
@@ -44,16 +52,6 @@ export const DEFAULT_BASE_HUMANIZE_PROMPT = [
   "Never recite your agenda or quest instructions word-for-word; weave hints in naturally.",
 ].join(" ");
 
-const MACRO_ALLOWED_CAPABILITIES = new Set([
-  "core:world_announce",
-]);
-
-const MICRO_ALLOWED_CAPABILITIES = new Set([
-  "cobblemon:start_trainer_battle",
-  "cobblemon:heal_party",
-  "shop:open_shop",
-]);
-
 function formatBondLabel(relationship: number): string {
   if (relationship >= 6) return "trusted friend";
   if (relationship >= 3) return "friendly";
@@ -67,23 +65,39 @@ function zoneName(pack: StoryPack, zoneId: string | null | undefined): string {
   return pack.zones.find((z) => z.id === zoneId)?.name ?? zoneId;
 }
 
-function formatCapabilityLine(cap: { id: string; description: string; parameters: Record<string, unknown> }): string {
-  if (cap.id === "cobblemon:start_trainer_battle") {
-    return `- ${cap.id}({}) — emit NOW if the player asks or agrees to battle/fight this NPC (engine auto-fills actorId/roster; set endConversation: true, choices: [])`;
+function formatCapabilityLine(cap: PromptCapability): string {
+  const when = cap.whenToUse?.trim();
+  if (when) return `- ${when}`;
+  return `- ${cap.id} — ${cap.description}`;
+}
+
+function requirementMet(
+  token: string,
+  npc: CastMember,
+  partyStatus: MicroPromptContext["partyStatus"],
+): boolean {
+  switch (token) {
+    case "party:nonempty":
+      return partyStatus !== "empty";
+    case "npc:trainerProfile":
+      return Boolean(npc.trainerProfile);
+    case "npc:shop":
+      return Boolean(npc.shopId);
+    default:
+      // Unknown requirement tokens are treated as unsatisfied, so newer adapters
+      // can never accidentally offer an action the engine cannot evaluate.
+      return false;
   }
-  if (cap.id === "shop:open_shop") {
-    return `- ${cap.id}({}) — emit NOW if the player asks to buy, sell, browse, or stock up (engine auto-fills shopId/actorId; set endConversation: true, choices: [])`;
-  }
-  if (cap.id === "cobblemon:heal_party") {
-    return `- ${cap.id}({playerId}) — emit NOW if the player asks to heal or rest their Pokémon`;
-  }
-  const props =
-    cap.parameters && typeof cap.parameters === "object"
-      ? (cap.parameters as { properties?: Record<string, unknown> }).properties ?? cap.parameters
-      : {};
-  const keys = Object.keys(props).filter((k) => k !== "type" && k !== "additionalProperties");
-  const sig = keys.length > 0 ? `{${keys.join(", ")}}` : "{}";
-  return `- ${cap.id}(${sig}): ${cap.description}`;
+}
+
+/** A micro capability is offered when it declares whenToUse and all requirements hold. */
+export function capabilityOfferedForMicro(
+  cap: PromptCapability,
+  npc: CastMember,
+  partyStatus: MicroPromptContext["partyStatus"],
+): boolean {
+  if (!cap.whenToUse?.trim()) return false;
+  return (cap.requires ?? []).every((token) => requirementMet(token, npc, partyStatus));
 }
 
 function formatHumanRules(pack: StoryPack): string[] {
@@ -100,22 +114,18 @@ function formatHumanRules(pack: StoryPack): string[] {
   return rules;
 }
 
-function describeTriggeredActions(draft: NpcResponderOutput): string[] {
+function describeTriggeredActions(draft: NpcResponderOutput, capabilities: PromptCapability[]): string[] {
   const labels: string[] = [];
   for (const cmd of draft.proposedCommands) {
-    if (cmd.capability === "cobblemon:start_trainer_battle") labels.push("starting a trainer battle right now");
-    else if (cmd.capability === "shop:open_shop") labels.push("opening your shop right now");
-    else if (cmd.capability === "cobblemon:heal_party") labels.push("healing the player's party right now");
-    else if (cmd.capability === "core:item_grant") labels.push("handing the player an item right now");
-    else if (cmd.capability === "econ:grant_currency") labels.push("giving the player currency right now");
+    const cap = capabilities.find((c) => c.id === cmd.capability);
+    const label = cap?.whenToUse?.trim() || cap?.description || cmd.capability;
+    labels.push(label);
   }
   return labels;
 }
 
 export function buildMacroMessages(ctx: MacroPromptContext): { system: string; user: string } {
-  const macroCaps = ctx.capabilities
-    .filter((c) => MACRO_ALLOWED_CAPABILITIES.has(c.id))
-    .map(formatCapabilityLine);
+  const macroCaps = ctx.capabilities.map(formatCapabilityLine);
 
   const declaredState: Record<string, Record<string, unknown>> = {};
   for (const [key, spec] of Object.entries(ctx.pack.bounds.statePolicy.declared)) {
@@ -179,6 +189,7 @@ export function buildMacroMessages(ctx: MacroPromptContext): { system: string; u
       badges: p.badges,
       party: p.party.map((m) => `${m.species} Lv${m.level}`),
       pokedexCaught: p.pokedexCaught,
+      stats: p.stats ?? {},
       recentlyCrafted: p.craftHistory.slice(0, 5).map((c) => `${c.itemId} x${c.count}`),
       advancements: p.advancements.slice(-5).map((a) => a.title),
     })),
@@ -191,13 +202,9 @@ export function buildMacroMessages(ctx: MacroPromptContext): { system: string; u
 
 export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: string; user: string } {
   const npc = ctx.npcSpec;
-  const microCaps = ctx.capabilities.filter((c) => {
-    if (!MICRO_ALLOWED_CAPABILITIES.has(c.id)) return false;
-    if (c.id === "cobblemon:start_trainer_battle" && (!npc.trainerProfile || ctx.partyStatus === "empty")) return false;
-    if (c.id === "cobblemon:heal_party" && ctx.partyStatus === "empty") return false;
-    if (c.id === "shop:open_shop" && !npc.shopId) return false;
-    return true;
-  });
+  const microCaps = ctx.capabilities.filter((c) =>
+    capabilityOfferedForMicro(c, npc, ctx.partyStatus),
+  );
 
   const knowledge = [...new Set([...npc.initialKnowledge, ...ctx.npcState.beliefs])];
   const bond = formatBondLabel(ctx.relationship);
@@ -255,8 +262,18 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
   }
 
   lines.push(
-    `Talking to: ${ctx.player.name} (playerId: ${ctx.player.playerId}), at ${zoneName(ctx.pack, ctx.player.zoneId)}, bond: ${bond} (${ctx.relationship}), badges: ${badgesText}, party: ${partyText}, caught: ${ctx.player.pokedexCaught}.`,
+    `Talking to: ${ctx.player.name} (playerId: ${ctx.player.playerId}), at ${zoneName(ctx.pack, ctx.player.zoneId)}, bond: ${bond} (${ctx.relationship})`,
   );
+  const hasProfile = ctx.player.party.length > 0 || ctx.player.badges.length > 0 || ctx.player.pokedexCaught > 0;
+  if (hasProfile) {
+    lines[lines.length - 1] += `, badges: ${badgesText}, party: ${partyText}, caught: ${ctx.player.pokedexCaught}`;
+  }
+  const statsText = Object.entries(ctx.player.stats ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${v}`)
+    .join(", ");
+  if (statsText) lines[lines.length - 1] += `, stats: ${statsText}`;
+  lines[lines.length - 1] += ".";
 
   if (ctx.player.craftHistory.length > 0) {
     lines.push(
@@ -291,12 +308,6 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
   }
   if (ctx.partyStatus === "empty") {
     lines.push("The player has NO Pokémon. Do not offer or start battles or healing; acknowledge it in character and point them toward getting a starter.");
-  }
-  if (npc.trainerProfile && ctx.partyStatus !== "empty") {
-    lines.push('Action trigger: If the player asks or agrees to battle/fight right now, emit {"capability":"cobblemon:start_trainer_battle","params":{}} and set endConversation:true, choices:[].');
-  }
-  if (npc.shopId) {
-    lines.push('Action trigger: If the player wants to buy, sell, browse, or stock up right now, emit {"capability":"shop:open_shop","params":{}} and set endConversation:true, choices:[].');
   }
 
   if (microCaps.length > 0) {
@@ -350,7 +361,7 @@ export function buildMicroRefineMessages(
   const npc = ctx.npcSpec;
   const bond = formatBondLabel(ctx.relationship);
   const needsChoices = !draft.endConversation && draft.choices.length > 0;
-  const actions = describeTriggeredActions(draft);
+  const actions = describeTriggeredActions(draft, ctx.capabilities);
   const partyText =
     ctx.player.party.length > 0
       ? ctx.player.party.map((m) => `${m.species} Lv.${m.level}`).join(", ")

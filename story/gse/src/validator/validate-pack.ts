@@ -1,4 +1,10 @@
-import { loadStoryPack, type PlotNode, type StoryPack, type StateDelta } from "../schema/story-pack.js";
+import {
+  loadStoryPack,
+  type DeclaredVar,
+  type PlotNode,
+  type StoryPack,
+  type StateDelta,
+} from "../schema/story-pack.js";
 import { isCapabilityAllowed } from "../engine/patterns.js";
 
 export interface ValidationIssue {
@@ -109,6 +115,20 @@ function checkStateDelta(
     location,
     message: `State key '${delta.key}' is neither declared nor in '${emergent.namespacePrefix}' namespace.`,
   });
+}
+
+function bindingLiteralMatches(declared: DeclaredVar, value: unknown): boolean {
+  if (value === undefined) return declared.type === "boolean";
+  switch (declared.type) {
+    case "boolean":
+      return typeof value === "boolean";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "string":
+      return typeof value === "string";
+    case "enum":
+      return typeof value === "string" && Boolean(declared.values?.includes(value));
+  }
 }
 
 export function validateStoryPack(pack: StoryPack): ValidationReport {
@@ -298,6 +318,111 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
         location: `bounds.statePolicy.declared.${key}`,
         message: `Enum key '${key}' must list values including its default '${String(spec.default)}'.`,
       });
+    }
+  }
+
+  // Validate declarative event -> fact bindings against declared state policy.
+  for (const [index, binding] of pack.bounds.events.entries()) {
+    const location = `bounds.events.${index}`;
+    if (!binding.on || !binding.on.trim()) {
+      errors.push({
+        severity: "error",
+        code: "EVENT_BINDING_INVALID",
+        location,
+        message: "Event binding must specify a non-empty 'on' event type.",
+      });
+    }
+    if (!binding.set && !binding.increment && !binding.chronicle) {
+      errors.push({
+        severity: "error",
+        code: "EVENT_BINDING_INVALID",
+        location,
+        message: "Event binding must define at least one of set, increment, or chronicle.",
+      });
+    }
+    if (binding.set) {
+      const { scope, key, value } = binding.set;
+      const declared = pack.bounds.statePolicy.declared[key];
+      const loc = `${location}.set`;
+      if (!declared) {
+        errors.push({
+          severity: "error",
+          code: "EVENT_BINDING_UNKNOWN_KEY",
+          location: loc,
+          message: `Event binding set target '${key}' is not declared in bounds.statePolicy.declared.`,
+        });
+      } else if (declared.scope !== scope) {
+        errors.push({
+          severity: "error",
+          code: "EVENT_BINDING_INVALID",
+          location: loc,
+          message: `Event binding set target '${key}' has scope '${declared.scope}', binding uses '${scope}'.`,
+        });
+      } else if (declared.immutable) {
+        errors.push({
+          severity: "error",
+          code: "EVENT_BINDING_INVALID",
+          location: loc,
+          message: `Event binding set target '${key}' is immutable.`,
+        });
+      } else if (typeof value === "string" && value.startsWith("$payload.")) {
+        if (!value.slice("$payload.".length).trim()) {
+          errors.push({
+            severity: "error",
+            code: "EVENT_BINDING_INVALID",
+            location: loc,
+            message: `Event binding set target '${key}' has an empty payload reference.`,
+          });
+        }
+      } else if (!bindingLiteralMatches(declared, value)) {
+        errors.push({
+          severity: "error",
+          code: "EVENT_BINDING_TYPE",
+          location: loc,
+          message: `Event binding set value for '${key}' is incompatible with declared type '${declared.type}'.`,
+        });
+      }
+    }
+    if (binding.increment) {
+      const { scope, key, by } = binding.increment;
+      const declared = pack.bounds.statePolicy.declared[key];
+      const loc = `${location}.increment`;
+      if (!declared) {
+        errors.push({
+          severity: "error",
+          code: "EVENT_BINDING_UNKNOWN_KEY",
+          location: loc,
+          message: `Event binding increment target '${key}' is not declared in bounds.statePolicy.declared.`,
+        });
+      } else if (declared.scope !== scope) {
+        errors.push({
+          severity: "error",
+          code: "EVENT_BINDING_INVALID",
+          location: loc,
+          message: `Event binding increment target '${key}' has scope '${declared.scope}', binding uses '${scope}'.`,
+        });
+      } else if (declared.immutable) {
+        errors.push({
+          severity: "error",
+          code: "EVENT_BINDING_INVALID",
+          location: loc,
+          message: `Event binding increment target '${key}' is immutable.`,
+        });
+      } else if (declared.type !== "number") {
+        errors.push({
+          severity: "error",
+          code: "EVENT_BINDING_TYPE",
+          location: loc,
+          message: `Event binding increment target '${key}' must be a declared number.`,
+        });
+      } else if (by !== undefined && (typeof by !== "number" || !Number.isFinite(by))) {
+        errors.push({
+          severity: "error",
+          code: "EVENT_BINDING_TYPE",
+          location: loc,
+          message: `Event binding increment 'by' for '${key}' must be a finite number.`,
+        });
+      }
     }
   }
 

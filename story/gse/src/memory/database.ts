@@ -40,6 +40,8 @@ export interface PlayerThreadRow {
   badges: string[];
   advancements: PlayerAdvancement[];
   craftHistory: PlayerCraftEntry[];
+  /** Generic adapter-agnostic numeric counters (e.g. from core:player_stat). */
+  stats: Record<string, number>;
   updatedAt: number;
 }
 
@@ -160,6 +162,7 @@ export class GseDatabase {
         badges_json TEXT NOT NULL DEFAULT '[]',
         advancements_json TEXT NOT NULL DEFAULT '[]',
         crafts_json TEXT NOT NULL DEFAULT '[]',
+        stats_json TEXT NOT NULL DEFAULT '{}',
         updated_at INTEGER NOT NULL
       );
 
@@ -235,6 +238,14 @@ export class GseDatabase {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (bucket, key)
       );
+
+      CREATE TABLE IF NOT EXISTS event_bindings_v1 (
+        scope_key TEXT NOT NULL,
+        binding_key TEXT NOT NULL,
+        count INTEGER NOT NULL DEFAULT 0,
+        last_at INTEGER,
+        PRIMARY KEY (scope_key, binding_key)
+      );
     `);
     this.ensurePlayerColumns();
     this.ensureChronicleColumns();
@@ -262,6 +273,23 @@ export class GseDatabase {
     }
     if (!cols.has("crafts_json")) {
       this.db.exec("ALTER TABLE player_threads ADD COLUMN crafts_json TEXT NOT NULL DEFAULT '[]'");
+    }
+    if (!cols.has("stats_json")) {
+      this.db.exec("ALTER TABLE player_threads ADD COLUMN stats_json TEXT NOT NULL DEFAULT '{}'");
+    }
+  }
+
+  private parseStats(raw: unknown): Record<string, number> {
+    try {
+      const parsed = JSON.parse(String(raw ?? "{}")) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      const out: Record<string, number> = {};
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
+      }
+      return out;
+    } catch {
+      return {};
     }
   }
 
@@ -449,14 +477,15 @@ export class GseDatabase {
       badges: JSON.parse(String(row.badges_json)),
       advancements: JSON.parse(String(row.advancements_json ?? "[]")),
       craftHistory: JSON.parse(String(row.crafts_json ?? "[]")),
+      stats: this.parseStats(row.stats_json),
       updatedAt: Number(row.updated_at),
     };
   }
 
   upsertPlayer(p: PlayerThreadRow): void {
     this.db.prepare(`
-      INSERT INTO player_threads (player_id, name, zone_id, party_json, pokedex_seen, pokedex_caught, tags_json, clues_json, badges_json, advancements_json, crafts_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO player_threads (player_id, name, zone_id, party_json, pokedex_seen, pokedex_caught, tags_json, clues_json, badges_json, advancements_json, crafts_json, stats_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(player_id) DO UPDATE SET
         name = excluded.name,
         zone_id = excluded.zone_id,
@@ -468,6 +497,7 @@ export class GseDatabase {
         badges_json = excluded.badges_json,
         advancements_json = excluded.advancements_json,
         crafts_json = excluded.crafts_json,
+        stats_json = excluded.stats_json,
         updated_at = excluded.updated_at
     `).run(
       p.playerId,
@@ -481,6 +511,7 @@ export class GseDatabase {
       JSON.stringify(p.badges),
       JSON.stringify(p.advancements ?? []),
       JSON.stringify(p.craftHistory ?? []),
+      JSON.stringify(p.stats ?? {}),
       p.updatedAt,
     );
   }
@@ -499,6 +530,7 @@ export class GseDatabase {
       badges: JSON.parse(String(row.badges_json)),
       advancements: JSON.parse(String(row.advancements_json ?? "[]")),
       craftHistory: JSON.parse(String(row.crafts_json ?? "[]")),
+      stats: this.parseStats(row.stats_json),
       updatedAt: Number(row.updated_at),
     }));
   }
@@ -661,6 +693,28 @@ export class GseDatabase {
         updated_at = excluded.updated_at
     `).run(bucket, key, next, Date.now());
     return next;
+  }
+
+  getEventBinding(scopeKey: string, bindingKey: string): { count: number; lastAt: number | null } {
+    const row = this.db
+      .prepare("SELECT count, last_at FROM event_bindings_v1 WHERE scope_key = ? AND binding_key = ?")
+      .get(scopeKey, bindingKey) as Record<string, unknown> | undefined;
+    if (!row) return { count: 0, lastAt: null };
+    return {
+      count: Number(row.count),
+      lastAt: row.last_at !== null && row.last_at !== undefined ? Number(row.last_at) : null,
+    };
+  }
+
+  bumpEventBinding(scopeKey: string, bindingKey: string, at = Date.now()): number {
+    this.db.prepare(`
+      INSERT INTO event_bindings_v1 (scope_key, binding_key, count, last_at)
+      VALUES (?, ?, 1, ?)
+      ON CONFLICT(scope_key, binding_key) DO UPDATE SET
+        count = event_bindings_v1.count + 1,
+        last_at = excluded.last_at
+    `).run(scopeKey, bindingKey, at);
+    return this.getEventBinding(scopeKey, bindingKey).count;
   }
 
   transaction<T>(fn: () => T): T {

@@ -130,8 +130,9 @@ describe("advancement and craft history sensors", () => {
         expect(player?.name).toBe("Noura");
         expect(player?.advancements).toEqual([]);
         expect(player?.craftHistory).toEqual([]);
+        expect(player?.stats).toEqual({});
         expect(db.db.prepare("PRAGMA table_info(player_threads)").all().map((r) => String(r.name)))
-          .toEqual(expect.arrayContaining(["advancements_json", "crafts_json"]));
+          .toEqual(expect.arrayContaining(["advancements_json", "crafts_json", "stats_json"]));
       } finally {
         db.close();
       }

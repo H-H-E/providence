@@ -2,11 +2,38 @@ import { z } from "zod";
 
 export const PROTOCOL_VERSION = "1";
 
+/**
+ * Requirement tokens understood by the prompt layer. Descriptors may include
+ * extra tokens from newer adapters; schema parsing filters unknown tokens out
+ * safely so they can never grant a capability or crash hello handling.
+ */
+export const CAPABILITY_REQUIREMENT_TOKENS = [
+  "party:nonempty",
+  "npc:trainerProfile",
+  "npc:shop",
+] as const;
+export type CapabilityRequirement = (typeof CAPABILITY_REQUIREMENT_TOKENS)[number];
+
+const CAPABILITY_REQUIREMENT_SET = new Set<string>(CAPABILITY_REQUIREMENT_TOKENS);
+
+export const CapabilityRequirementSchema = z
+  .string()
+  .transform((token) => token.trim())
+  .transform((token) => (CAPABILITY_REQUIREMENT_SET.has(token) ? (token as CapabilityRequirement) : null))
+  .pipe(z.union([z.enum(CAPABILITY_REQUIREMENT_TOKENS), z.null()]));
+
 export const CapabilityDescriptorSchema = z.object({
   id: z.string().min(1),
   description: z.string().min(1),
   parameters: z.record(z.string(), z.unknown()).default({}),
   tags: z.array(z.string()).default([]),
+  /** Prompt-ready instruction for when the NPC responder should emit this capability. */
+  whenToUse: z.string().max(300).optional(),
+  /** Context requirements that must hold before the capability is offered for dialogue. */
+  requires: z
+    .array(CapabilityRequirementSchema)
+    .transform((items) => items.filter((item): item is CapabilityRequirement => item !== null))
+    .optional(),
 });
 export type CapabilityDescriptor = z.infer<typeof CapabilityDescriptorSchema>;
 
@@ -40,6 +67,13 @@ export const HelloMessageSchema = z.object({
 
 export type HelloMessage = z.infer<typeof HelloMessageSchema>;
 
+/**
+ * Event notes for adapters:
+ * - `core:advancement` {advancementId, title?} records a player advancement.
+ * - `core:item_crafted` {itemId, count?} records craft history.
+ * - `core:player_stat` {key, value?|delta?} updates the player's generic numeric
+ *   stats map. Keys are lowercased and sanitized to `[a-z0-9_]` (max 64 chars).
+ */
 export const EventMessageSchema = z.object({
   type: z.literal("event"),
   eventId: z.string().min(1),
@@ -277,6 +311,9 @@ export const CORE_CAPABILITIES: CapabilityDescriptor[] = [
     description: "Open the GUI shop screen for a player (server shop or NPC shopkeeper).",
     parameters: { playerId: "string", shopId: "string", actorId: "string?", shopkeeperName: "string?" },
     tags: ["shop", "ui"],
+    whenToUse:
+      'If the player wants to buy, sell, browse, or stock up right now, emit {"capability":"shop:open_shop","params":{}} and set endConversation: true, choices: [].',
+    requires: ["npc:shop"],
   },
   {
     id: "shop:set_discount",

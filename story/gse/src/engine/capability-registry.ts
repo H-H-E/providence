@@ -54,9 +54,21 @@ export class CapabilityRegistry {
   }
 
   /** Compact catalog injected into LLM system/user prompts. */
-  promptCatalog(filterTag?: string): Array<{ id: string; description: string; parameters: Record<string, unknown> }> {
+  promptCatalog(filterTag?: string): Array<{
+    id: string;
+    description: string;
+    parameters: Record<string, unknown>;
+    whenToUse?: string;
+    requires?: string[];
+  }> {
     return this.listActive()
       .filter((d) => !filterTag || d.tags.includes(filterTag))
-      .map((d) => ({ id: d.id, description: d.description, parameters: d.parameters }));
+      .map((d) => ({
+        id: d.id,
+        description: d.description,
+        parameters: d.parameters,
+        ...(d.whenToUse ? { whenToUse: d.whenToUse } : {}),
+        ...(d.requires && d.requires.length > 0 ? { requires: d.requires } : {}),
+      }));
   }
 }
