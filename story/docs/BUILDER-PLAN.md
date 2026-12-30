@@ -1,7 +1,13 @@
 # Providence Builder — story/pack builder plan
 
-Status: agreed design from grilling rounds 1–6 (2026-12-29). Plan committed first; phases
-implemented on the same branch with logical commits.
+Status: agreed design from grilling rounds 1–6 (2026-12-29). **Implemented on this branch**:
+`story/builder` package (`@providence/builder`, bin `providence-builder`) with shared CLI/MCP
+tool registry, two-step change sets, modular project tools, datapack-first recipes, author-side
+packwiz, world config/map + SVG, NPC spawn validation/simulation, full balance pass, MCP
+stdio server/resources and dev-only PrismLauncher tools; starter project at
+`story/packs/lanternwick/`. Builder suite: 17 test files / 150 tests green, typecheck/build
+clean; gse suite: 13 files / 107 tests green (incl. modular `leads.yaml` loader); root and
+story Java compile green.
 Branch: `john/providence-builder` (off `main` a9ec0dd).
 Companion: [ADDITIVE-STORY-PLAN.md](ADDITIVE-STORY-PLAN.md) (D1–D10),
 [EMERGENT-PLAY-PLAN.md](EMERGENT-PLAY-PLAN.md) (D11–D15),
