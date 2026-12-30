@@ -1,3 +1,4 @@
+import { Meter } from "./meter.js";
 import {
   MacroDirectorOutputSchema,
   MicroRefineOutputSchema,
@@ -393,6 +394,7 @@ const ACTION_REVIEW_SCHEMA = z.object({
 });
 
 async function callJsonModel(
+  meter: Meter,
   slot: ModelSlotConfig,
   system: string,
   user: string,
@@ -413,7 +415,7 @@ async function callJsonModel(
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (slot.apiKey) headers.Authorization = `Bearer ${slot.apiKey}`;
       const doPost = async (responseFormat: Record<string, unknown>) =>
-        fetch(`${base}/chat/completions`, {
+        meter.send(slot, maxTokens, `${base}/chat/completions`, {
           method: "POST",
           headers,
           signal: controller.signal,
@@ -441,7 +443,7 @@ async function callJsonModel(
 
     if (slot.provider === "anthropic") {
       const base = (slot.baseUrl ?? "https://api.anthropic.com/v1").replace(/\/$/, "");
-      const res = await fetch(`${base}/messages`, {
+      const res = await meter.send(slot, maxTokens, `${base}/messages`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -464,7 +466,7 @@ async function callJsonModel(
 
     if (slot.provider === "gemini") {
       const base = (slot.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, "");
-      const res = await fetch(`${base}/models/${encodeURIComponent(slot.model)}:generateContent?key=${encodeURIComponent(slot.apiKey ?? "")}`, {
+      const res = await meter.send(slot, maxTokens, `${base}/models/${encodeURIComponent(slot.model)}:generateContent?key=${encodeURIComponent(slot.apiKey ?? "")}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -493,18 +495,13 @@ async function callJsonModel(
 export class LlmClient {
   private readonly mock = new MockDirector();
 
-  constructor(readonly config: LlmConfig, private readonly budgets?: import("../memory/database.js").GseDatabase) {}
-
-  private calls = new Map<string, number>();
-
-  private async request(...args: Parameters<typeof callJsonModel>) {
-    const day = "director:" + new Date().toISOString().slice(0, 10);
-    const count = this.budgets?.getBudget(day, "calls") ?? this.calls.get(day) ?? 0;
-    if (count >= this.config.dailyLimit) throw Error("Director budget reached");
-    if (this.budgets) this.budgets.incrementBudget(day, "calls");
-    else this.calls.set(day, count + 1);
-    return callJsonModel(...args);
+  readonly meter: Meter;
+  constructor(readonly config: LlmConfig, budgets?: import("../memory/database.js").GseDatabase) {
+    this.meter = new Meter(config, budgets);
+    this.request = callJsonModel.bind(null, this.meter);
   }
+
+  private readonly request;
 
   async adaptCampaign(system: string, user: string): Promise<unknown> {
     const response = await this.request(this.config.macro, system, user, 2600);

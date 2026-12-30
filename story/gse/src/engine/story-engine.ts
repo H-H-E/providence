@@ -1,3 +1,6 @@
+import { deal, matches, progress, type Credit } from "./storylets.js";
+import { defaultPolicy } from "../schema/storylets.js";
+import type { ObjectiveSpec } from "../schema/story-pack.js";
 import { Council } from "../campaigns/council.js";
 import type { Campaign } from "../campaigns/adapt.js";
 import { randomUUID } from "node:crypto";
@@ -300,7 +303,124 @@ export class StoryEngine {
     if (this.auditLog.length > 200) this.auditLog.shift();
   }
 
-  /** Additive (no campaign) mode uses case-scoped state and leads; campaign mode keeps the legacy council path. */
+  private readonly online = new Set<string>();
+
+  private policyFor(leadId?: string | null) {
+    return this.pack.leads.find(l => l.id === leadId)?.cooperation ?? this.pack.plot.cooperation ?? defaultPolicy;
+  }
+
+  private compatibleLead(lead: Lead, existingLead: string | null) {
+    const policy = this.policyFor(lead.id);
+    const current = this.policyFor(existingLead);
+    return policy.mode === current.mode && policy.contributors === current.contributors;
+  }
+
+  private credits(caseId: string, node: PlotNode): Credit[] {
+    return this.db.db
+      .prepare(
+        `SELECT card_id AS card, player_id AS player FROM storylet_plays_v1
+      WHERE case_id=? AND node_id=? ORDER BY rowid`,
+      )
+      .all(caseId, node.id) as Credit[];
+  }
+
+  private cardProgress(caseId: string, node: PlotNode, records: Credit[], player: string) {
+    const online = this.db.listCaseMembers(caseId).filter((id) => this.online.has(id)).length;
+    return progress(this.policyFor(this.db.getCase(caseId)?.leadId), node.storylets!.goal, records, online, player);
+  }
+
+  private liveObjectives(caseId: string, node: PlotNode, player: string): ObjectiveSpec[] {
+    const records = this.credits(caseId, node);
+    const state = this.cardProgress(caseId, node, records, player);
+    const label = records.length + "/" + state.target + " actions · " + state.contributors + " contributors";
+    if (state.reserve)
+      return [
+        {
+          id: "handoff",
+          scope: "shared",
+          title: "Pass the lead to another player",
+          description: label + ". Need " + state.needed + " different contributors.",
+        },
+      ];
+    return deal(node.storylets!, records).cards.map((c) => ({
+      id: node.id + "_" + c.id,
+      scope: "shared",
+      title: c.title,
+      description: label,
+    }));
+  }
+
+  // Share only authored context. The next hint must agree with this player's journal.
+  private directorNodes(caseId?: string, player = ""): PlotNode[] {
+    return this.getActiveNodes(caseId).map((node) => {
+      if (!caseId || !node.storylets) return node;
+      const previous = this.credits(caseId, node).at(-1);
+      const last = node.storylets.cards.find((c) => c.id === previous?.card)?.result;
+      const next = this.liveObjectives(caseId, node, player)
+        .slice(0, 3)
+        .map((o) => o.title);
+      return {
+        ...node,
+        summary: [node.summary, last, next.length && "Next: " + next.join(" or ")].filter(Boolean).join(" "),
+      };
+    });
+  }
+
+  private recordCard(event: EventMessage, caseId: string, active: string[]) {
+    const player = event.playerId!;
+    for (const node of this.getActiveNodes(caseId)) {
+      const deck = node.storylets;
+      if (!deck || !active.includes(node.id) || !deck.cards.some((c) => matches(c, event))) continue;
+      const records = this.credits(caseId, node);
+      if (this.cardProgress(caseId, node, records, player).reserve) continue;
+      const hand = deal(deck, records);
+      const card = hand.cards.find((c) => matches(c, event));
+      if (!card || this.db.db.prepare("SELECT 1 FROM storylet_plays_v1 WHERE event_id=?").get(event.eventId))
+        continue;
+      hand.play(card);
+      const commit = () => {
+        this.db.db
+          .prepare(
+            `INSERT INTO storylet_plays_v1(case_id,node_id,card_id,player_id,event_id)
+          VALUES(?,?,?,?,?)`,
+          )
+          .run(caseId, node.id, card.id, player, event.eventId);
+        this.db.addCaseDone(caseId, "objective", card.title, card.result, Date.now());
+        this.db.addChronicle(
+          node.act,
+          "storylet",
+          card.result,
+          ["storylet", card.id],
+          node.id,
+          [player],
+          caseId,
+        );
+      };
+      const { route } = this.cardProgress(caseId, node, [...records, { card: card.id, player }], player);
+      if (route) {
+        this.completeOutcome(node, node.outcomes.find((o) => o.route === route)!, player, caseId, {
+          cardCommit: commit,
+        });
+      } else {
+        this.db.transaction(commit);
+        for (const id of this.db.listCaseMembers(caseId)) this.syncJournal(id, caseId);
+      }
+      return;
+    }
+  }
+
+  private routeAllowed(outcome: OutcomeSpec, caseId?: string) {
+    if (!caseId || !outcome.route) return true;
+    const { mode, contributors } = this.policyFor(this.db.getCase(caseId)?.leadId);
+    if (outcome.route === "solo") return mode !== "required";
+    if (mode === "solo") return false;
+    const count = outcome.condition && "countPlayers" in outcome.condition && outcome.condition.countPlayers;
+    if (!count) return false;
+    const online = this.db.listCaseMembers(caseId).filter((id) => this.online.has(id)).length;
+    const threshold = mode === "adaptive" ? Math.max(2, Math.min(online, contributors)) : contributors;
+    return this.predicateCtx(undefined, caseId).countPlayersWithTag(count.tag) >= threshold;
+  }
+
   private isAdditive(): boolean {
     return !this.campaign;
   }
@@ -513,7 +633,7 @@ export class StoryEngine {
     nearbyOverride?: { playerId: string; nearbyPlayerIds: string[] },
   ): Array<{ playerId: string; name: string; seconds: number; near: boolean }> {
     const caseRow = this.db.getCase(caseId);
-    if (!caseRow || caseRow.closedAt !== null) return [];
+    if (!caseRow || caseRow.closedAt !== null || this.policyFor(caseRow.leadId).mode === "solo") return [];
     const members = this.db.listCaseMembers(caseId);
     const memberSet = new Set(members);
     const found = new Map<string, { playerId: string; name: string; seconds: number; near: boolean }>();
@@ -772,6 +892,16 @@ export class StoryEngine {
     if (msg.type === "hello") {
       const owner = this.db.db.prepare("SELECT world_id FROM councils_v1 LIMIT 1").get();
       if (owner && owner.world_id !== msg.worldId) throw Error("Use a separate story database per world");
+      if (!this.campaign) {
+        for (const { storylets: deck } of this.pack.plot.nodes) {
+          if (!deck) continue;
+          if (deck.mod && !msg.modIds?.includes(deck.mod)) throw Error("Missing mod: " + deck.mod);
+          for (const c of deck.cards)
+            if (!msg.eventTypes.includes(c.event)) throw Error("Missing event: " + c.event);
+        }
+      }
+      this.online.clear();
+      for (const p of msg.onlinePlayers) this.online.add(p.playerId);
       this.worldId = msg.worldId || this.worldId;
       this.ensureInitialized();
       this.capabilities.registerFromHello(msg.capabilities, msg.eventTypes);
@@ -896,7 +1026,9 @@ export class StoryEngine {
     if (!this.isAdditive()) return [];
     const world = caseId ? this.db.getWorld(this.caseWorldId(caseId)) : null;
     const ctx = this.predicateCtx(playerId, caseId);
+    const current = caseId && this.db.getCase(caseId)?.leadId;
     return this.pack.leads.filter((lead) => {
+      if (current && !this.compatibleLead(lead, current)) return false;
       if (lead.actorId !== actorId) return false;
       if (world && (world.activeNodeIds.includes(lead.nodeId) || world.completedNodeIds.includes(lead.nodeId))) {
         return false;
@@ -954,9 +1086,15 @@ export class StoryEngine {
     const lead = this.pack.leads.find((l) => l.id === leadId);
     if (!lead) return false;
     const prevCaseId = this.currentCaseId(player.playerId);
+    if (
+      this.nodeMap.get(lead.nodeId)?.storylets &&
+      (!actorId || !this.offeredLeadsFor(actorId, player.playerId, prevCaseId).some((l) => l.id === leadId))
+    )
+      return false;
     const open = this.db.findOpenCaseForPlayer(this.worldId, player.playerId);
     let caseId: string;
     if (open) {
+      if (!this.compatibleLead(lead, open.leadId)) return false;
       caseId = open.caseId;
       this.seedPlayerDeclaredFacts(caseId, player.playerId);
       this.activateLeadNode(caseId, lead);
@@ -965,18 +1103,19 @@ export class StoryEngine {
       const companionCases = this.companionsOf(player.playerId)
         .map((comp) => {
           const compCase = this.db.findOpenCaseForPlayer(this.worldId, comp.playerId);
-          return compCase ? { compCase, seconds: comp.seconds } : null;
+          return compCase && this.compatibleLead(lead, compCase.leadId) ? { compCase, seconds: comp.seconds } : null;
         })
         .filter((entry): entry is { compCase: CaseRow; seconds: number } => Boolean(entry))
         .sort((a, b) => b.seconds - a.seconds || a.compCase.createdAt - b.compCase.createdAt);
-      const companionCase = companionCases[0]?.compCase;
+      const companionCase = this.policyFor(lead.id).mode === "solo" ? undefined : companionCases[0]?.compCase;
       if (companionCase) {
         caseId = companionCase.caseId;
         this.db.addCaseMember(caseId, player.playerId);
         this.seedPlayerDeclaredFacts(caseId, player.playerId);
         this.activateLeadNode(caseId, lead);
       } else {
-        const shared = this.db.findOpenCaseByLead(this.worldId, lead.id);
+        const shared =
+          this.policyFor(lead.id).mode === "solo" ? undefined : this.db.findOpenCaseByLead(this.worldId, lead.id);
         if (shared) {
           caseId = shared.caseId;
           this.db.addCaseMember(caseId, player.playerId);
@@ -1193,8 +1332,20 @@ export class StoryEngine {
       this.recordProximity(event);
       return;
     }
+    if (event.playerId) {
+      if (event.eventType === "player.leave") this.online.delete(event.playerId);
+      else this.online.add(event.playerId);
+    }
+    const before = event.playerId && this.currentCaseId(event.playerId);
+    const active = before
+      ? this.getActiveNodes(before)
+          .filter((n) => n.storylets)
+          .map((n) => n.id)
+      : [];
     this.notePlayerActivity(event);
     await this.handleGameEvent(event);
+    if (before && active.length && before === this.currentCaseId(event.playerId))
+      this.recordCard(event, before, active);
     this.evaluateAlliedCases(event);
   }
 
@@ -1568,7 +1719,9 @@ export class StoryEngine {
     this.npcTurnTails.set(actorId, tail);
     try {
       if (previous) await previous;
-      await this.handleNpcTurnSerial(player, actorId, inputKind, playerInput, choiceId, nearbyPlayerIds, event);
+      await this.llm.meter.inCase(this.currentCaseId(player.playerId), () =>
+        this.handleNpcTurnSerial(player, actorId, inputKind, playerInput, choiceId, nearbyPlayerIds, event),
+      );
     } finally {
       if (this.npcTurnTails.get(actorId) === tail) this.npcTurnTails.delete(actorId);
       release();
@@ -1632,7 +1785,7 @@ export class StoryEngine {
       if (currentPlayer) Object.assign(player, currentPlayer);
       const currentNpc = this.db.getNpc(lockKey);
       if (currentNpc) Object.assign(npcState, currentNpc);
-      const activeNodes = this.getActiveNodes(caseId);
+      const activeNodes = this.directorNodes(caseId, player.playerId);
       const queryText = `${npcSpec.name} ${playerInput} ${activeNodes.map((n) => n.title).join(" ")}`;
       const npcMemory = this.retriever.searchNpcMemory(lockKey, queryText, 8);
       const chronicle = this.retriever.searchChronicle({
@@ -1830,9 +1983,10 @@ export class StoryEngine {
 
       for (const nodeId of [...w.activeNodeIds]) {
         const node = this.nodeMap.get(nodeId);
-        if (!node || node.isEnding) continue;
-        const matched = node.outcomes.find((o) =>
-          o.condition && evaluatePredicate(o.condition, ctx));
+        if (!node || node.isEnding || node.storylets) continue;
+        const matched = node.outcomes.find(
+          (o) => this.routeAllowed(o, effectiveCaseId) && o.condition && evaluatePredicate(o.condition, ctx),
+        );
         if (matched && !this.endingLocked(matched, effectiveCaseId)) {
           this.completeOutcome(node, matched, playerId, effectiveCaseId, { ally: options.ally });
           transitioned.push(`${node.id}:${matched.id}`);
@@ -1858,10 +2012,12 @@ export class StoryEngine {
     outcome: OutcomeSpec,
     playerId?: string,
     caseId?: string,
-    options: { ally?: boolean } = {},
+    options: { ally?: boolean; cardCommit?: () => void } = {},
   ): void {
     // Both automatic predicates and director proposals converge here.
     const effectiveCaseId = this.isAdditive() ? (caseId ?? this.currentCaseId(playerId)) : undefined;
+    if (node.storylets && !options.cardCommit) return;
+    if (!node.storylets && !this.routeAllowed(outcome, effectiveCaseId)) return;
     if (this.endingLocked(outcome, effectiveCaseId)) return;
     const allyTrigger = Boolean(options.ally) && this.isAdditive() && Boolean(effectiveCaseId);
     const w = this.getWorldState(effectiveCaseId);
@@ -1894,6 +2050,7 @@ export class StoryEngine {
       : this.db.listPlayers().map((p) => p.playerId);
 
     this.db.transaction(() => {
+      options.cardCommit?.();
       if (allyTrigger && effectiveCaseId) {
         const worldDeltas = outcome.stateDeltas.filter((d) => d.scope !== "player");
         const playerDeltas = outcome.stateDeltas.filter((d) => d.scope === "player");
@@ -1913,7 +2070,7 @@ export class StoryEngine {
         for (const objective of node.objectives) {
           this.db.addCaseDone(effectiveCaseId, "objective", objective.title, objective.description, doneAt);
         }
-        if (node.objectives.length === 0 && caseRow?.leadId) {
+        if (!node.storylets && node.objectives.length === 0 && caseRow?.leadId) {
           const lead = this.pack.leads.find((l) => l.id === caseRow.leadId);
           if (lead) this.db.addCaseDone(effectiveCaseId, "objective", lead.title, lead.description, doneAt);
         }
@@ -2064,12 +2221,16 @@ export class StoryEngine {
   }
 
   async runMacroNow(trigger: string, escalationDirective?: string, caseId?: string): Promise<void> {
+    return this.llm.meter.inCase(caseId, () => this.runMeteredMacro(trigger, escalationDirective, caseId));
+  }
+
+  private async runMeteredMacro(trigger: string, escalationDirective?: string, caseId?: string) {
     if (this.macroInFlight) return;
     this.macroInFlight = true;
     try {
       const effectiveCaseId = this.isAdditive() ? caseId : undefined;
       const w = this.getWorldState(effectiveCaseId);
-      const activeNodes = this.getActiveNodes(effectiveCaseId);
+      const activeNodes = this.directorNodes(effectiveCaseId);
       const npcs = this.isAdditive()
         ? (effectiveCaseId ? this.caseNpcStates(effectiveCaseId) : this.ambientNpcStates())
         : this.db.listNpcs();
@@ -2191,19 +2352,26 @@ export class StoryEngine {
     const player = this.db.getPlayer(playerId);
     if (!player) return;
     if (this.isAdditive()) {
-      const effectiveCaseId = caseId ?? this.currentCaseId(playerId);
+      // A proximity refresh can arrive immediately after the last card closes a case.
+      // Keep its journal readable, without making the closed case eligible for events.
+      const effectiveCaseId = caseId ?? this.currentCaseId(playerId) ??
+        (this.pack.plot.nodes.some(n => n.storylets)
+          ? this.db.findLatestCaseForPlayer(this.worldId, playerId)?.caseId
+          : undefined);
       if (effectiveCaseId) {
         const w = this.getWorldState(effectiveCaseId);
         const activeNodes = this.getActiveNodes(effectiveCaseId);
         const objectives = activeNodes.flatMap((n) =>
-          n.objectives.map((o) => ({
-            id: o.id,
-            title: o.title,
-            description: o.description,
-            scope: o.scope,
-            ...(o.zoneId ? { zoneId: o.zoneId } : {}),
-            ...(o.actorId ? { actorId: o.actorId } : {}),
-          })),
+          n.storylets
+            ? this.liveObjectives(effectiveCaseId, n, playerId)
+            : n.objectives.map((o) => ({
+                id: o.id,
+                title: o.title,
+                description: o.description,
+                scope: o.scope,
+                ...(o.zoneId ? { zoneId: o.zoneId } : {}),
+                ...(o.actorId ? { actorId: o.actorId } : {}),
+              })),
         );
         if (objectives.length === 0 && activeNodes.length > 0 && activeNodes.some((n) => !n.isEnding)) {
           const caseRow = this.db.getCase(effectiveCaseId);

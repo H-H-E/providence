@@ -1,3 +1,4 @@
+import { Cooperation, Storylets } from "./storylets.js";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -306,6 +307,7 @@ export const ObjectiveSchema = z.object({
 export type ObjectiveSpec = z.infer<typeof ObjectiveSchema>;
 
 export const OutcomeSchema = z.object({
+  route: z.enum(["solo", "team"]).optional(),
   id: z.string().min(1),
   label: z.string().min(1),
   condition: PredicateSchema.optional(),
@@ -318,6 +320,7 @@ export const OutcomeSchema = z.object({
 export type OutcomeSpec = z.infer<typeof OutcomeSchema>;
 
 export const PlotNodeSchema = z.object({
+  storylets: Storylets.optional(),
   id: z.string().regex(/^[a-z0-9_-]+$/),
   act: z.number().int().min(1),
   title: z.string().min(1),
@@ -397,6 +400,7 @@ export const MapSettingsSchema = z.object({
 export type MapSettings = z.infer<typeof MapSettingsSchema>;
 
 export const LeadSchema = z.object({
+  cooperation: Cooperation.optional(),
   id: z.string().regex(/^[a-z0-9_-]+$/).max(40),
   actorId: z.string().min(1),
   nodeId: z.string().min(1),
@@ -472,21 +476,54 @@ export const RecipesConfigSchema = z.object({
 });
 export type RecipesConfig = z.infer<typeof RecipesConfigSchema>;
 
-export const StoryPackSchema = z.object({
-  manifest: ManifestSchema,
-  bounds: BoundsSchema,
-  zones: z.array(ZoneSchema).min(1),
-  cast: z.array(CastMemberSchema).min(1),
-  plot: z.object({
-    nodes: z.array(PlotNodeSchema).min(1),
-  }),
-  leads: z.array(LeadSchema).default([]),
-  map: MapSettingsSchema.optional(),
-  shops: ShopsConfigSchema.optional(),
-  recipes: RecipesConfigSchema.optional(),
-  /** Adapter/mod-specific data; ignored by the core validator. */
-  extensions: z.record(z.string(), z.unknown()).optional(),
-});
+export const StoryPackSchema = z
+  .object({
+    manifest: ManifestSchema,
+    bounds: BoundsSchema,
+    zones: z.array(ZoneSchema).min(1),
+    cast: z.array(CastMemberSchema).min(1),
+    plot: z.object({
+      cooperation: Cooperation.optional(),
+      nodes: z.array(PlotNodeSchema).min(1),
+    }),
+    leads: z.array(LeadSchema).default([]),
+    map: MapSettingsSchema.optional(),
+    shops: ShopsConfigSchema.optional(),
+    recipes: RecipesConfigSchema.optional(),
+    /** Adapter/mod-specific data; ignored by the core validator. */
+    extensions: z.record(z.string(), z.unknown()).optional(),
+  })
+  .superRefine(({ plot, leads }, ctx) => {
+    // A lead's policy follows its reachable nodes for the lifetime of the case.
+    for (const lead of leads) {
+      if (!lead.cooperation || lead.cooperation.mode === "solo") continue;
+      const reachable = new Set([lead.nodeId]);
+      for (const id of reachable) {
+        const node = plot.nodes.find(n=>n.id === id);
+        if (!node) continue;
+        if (node.storylets && lead.cooperation.contributors > node.storylets.goal)
+          ctx.addIssue({code:"custom", message: lead.id + ": too many contributors for " + id});
+        for (const outcome of node.outcomes) for (const next of outcome.nextNodeIds) reachable.add(next);
+      }
+    }
+    for (const n of plot.nodes) {
+      if (!n.storylets && !n.outcomes.some((o) => o.route)) continue;
+      const fail = (message: string) => ctx.addIssue({ code: "custom", message: n.id + ": " + message });
+      if (n.outcomes.length !== 2 || !["solo", "team"].every((r) => n.outcomes.some((o) => o.route === r)))
+        fail("Expected one solo and one team outcome");
+      if (n.outcomes.some((o) => o.agentSelectable)) fail("Cooperation outcomes must be server-controlled");
+      if (!n.storylets) {
+        const team = n.outcomes.find((o) => o.route === "team")?.condition;
+        if (!team || !("countPlayers" in team) || !n.outcomes.find((o) => o.route === "solo")?.condition)
+          fail("Predicate routes need a team countPlayers condition and a solo condition");
+      } else {
+        if (n.isEnding || n.allowRetryCycle || n.outcomes.some((o) => o.condition))
+          fail("Storylet nodes must be non-repeating with card-controlled outcomes");
+        if ((plot.cooperation?.contributors ?? 2) > n.storylets.goal)
+          fail("More contributors than available steps");
+      }
+    }
+  });
 export type StoryPack = z.infer<typeof StoryPackSchema>;
 
 function parseDataFile(filePath: string): unknown {
@@ -553,4 +590,15 @@ export function loadStoryPack(dirOrFile: string): StoryPack {
     raw = parseDataFile(dirOrFile);
   }
   return StoryPackSchema.parse(raw);
+}
+
+
+// The server can enforce one policy for every lead. Never rewrite the source file.
+export function serverPack(pack: StoryPack, override = process.env.GSE_COOPERATION): StoryPack {
+  if (!override) return pack;
+  const cooperation = Cooperation.parse(JSON.parse(override));
+  return StoryPackSchema.parse({
+    ...pack, plot: { ...pack.plot, cooperation },
+    leads: pack.leads.map(lead => ({ ...lead, cooperation: undefined }))
+  });
 }

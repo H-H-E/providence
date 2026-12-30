@@ -35,7 +35,16 @@ neoForge {
         gameTestServer {
             type = 'gameTestServer'
             def cobble = providers.gradleProperty('requireCobblemon').getOrElse('false').toBoolean()
-            gameDirectory = project.file(cobble ? 'run-tests/combined' : 'run-tests/base')
+            def profile = providers.gradleProperty('storyletProfile').getOrElse('')
+            if (profile) {
+                if (!(profile in ['create','cobblemon','ars_nouveau'])) throw new GradleException("Unknown Storylet profile")
+                gameDirectory = project.file("run-tests/storylets-${profile}")
+                systemProperty 'providence.storyletProfile', profile
+                systemProperty 'providence.storyletPort', providers.gradleProperty('storyletPort').getOrElse('8787')
+                systemProperty 'providence.storyletItems', providers.gradleProperty('storyletItems').get()
+            } else {
+                gameDirectory = project.file(cobble ? 'run-tests/combined' : 'run-tests/base')
+            }
             systemProperty 'providence.requireCobblemon', cobble.toString()
             systemProperty 'neoforge.enabledGameTestNamespaces', 'providence_story'
             jvmArgument '-Xmx4G'

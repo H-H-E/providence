@@ -1,0 +1,82 @@
+manifest:
+  id: create_fieldwork
+  title: The Monday Freight
+  description: Which freight can move before the whistle blows?
+  version: 1.0.0
+  entryNodeId: evidence
+bounds:
+  canon: {toneRules: [Speak in short sentences. Ask for evidence.]}
+  capabilities: {allowlist: ['core:*']}
+  statePolicy: {declared: {}}
+  convergence: {}
+zones:
+  - {id: post, name: Field station, description: A covered field desk., stagingHint: {kind: near_player}}
+cast:
+  - id: guide
+    name: Rin
+    role: Dispatcher
+    persona: Quiet until someone offers real evidence.
+    speechStyle: Curious and concise.
+    homeZoneId: post
+    agenda: Which freight can move before the whistle blows?
+leads:
+  - {id: survey, actorId: guide, nodeId: evidence, title: The Monday Freight, description: 'Compare evidence. Hold each item and use /pvs show.'}
+plot:
+  cooperation: {mode: required, contributors: 4}
+  nodes:
+    - id: evidence
+      act: 1
+      title: The Monday Freight
+      summary: Which freight can move before the whistle blows?
+      storylets:
+        mod: create
+        goal: 4
+        cards:
+          - id: shaft
+            title: 'Show shaft with /pvs show'
+            event: player.item_shown
+            target: create:shaft
+            after: []
+            result: The broken axle fits the empty flour wagon.
+          - id: cog
+            title: 'Show cogwheel with /pvs show'
+            event: player.item_shown
+            target: create:cogwheel
+            after: []
+            result: The tooth spacing matches a passenger lift.
+          - id: switch
+            title: 'Show gearshift with /pvs show'
+            event: player.item_shown
+            target: create:gearshift
+            after: ["cog"]
+            result: The spare motor can run the lift in reverse.
+          - id: belt
+            title: 'Show belt connector with /pvs show'
+            event: player.item_shown
+            target: create:belt_connector
+            after: ["shaft"]
+            result: A belt will carry sacks straight over the washed out track.
+          - id: call
+            title: 'Show steam whistle with /pvs show'
+            event: player.item_shown
+            target: create:steam_whistle
+            after: ["shaft", "cog"]
+            result: The station can call a volunteer crew.
+      outcomes:
+        - id: together
+          route: team
+          label: Shared discovery
+          agentSelectable: false
+          nextNodeIds: [home]
+          summaryTemplate: The dispatcher hands the crew a timetable and gives them the yard until dawn.
+        - id: alone
+          route: solo
+          label: Personal discovery
+          agentSelectable: false
+          nextNodeIds: [home]
+          summaryTemplate: One line opens for the night. The dispatcher owes the next shift a train.
+    - id: home
+      act: 2
+      title: Back at the desk
+      summary: The field notes are filed.
+      isEnding: true

@@ -109,6 +109,7 @@ final class Commands {
                 councilEvent(c.getSource(), current.get(), "share", "", EntityArgument.getPlayer(c, "player")))));
         council.then(literal("show").executes(c -> councilEvent(c.getSource(), current.get(), "show", "", null)));
         root.then(council);
+        root.then(literal("show").executes(c -> councilEvent(c.getSource(), current.get(), "show", "", null)));
 
         // Waypoint commands
         root.then(literal("waypoint")

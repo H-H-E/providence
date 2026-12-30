@@ -138,6 +138,12 @@ export class GseDatabase {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS councils_v1 (world_id TEXT PRIMARY KEY, state TEXT NOT NULL);
 
+      CREATE TABLE IF NOT EXISTS storylet_plays_v1 (
+        case_id TEXT NOT NULL, node_id TEXT NOT NULL, card_id TEXT NOT NULL,
+        player_id TEXT NOT NULL, event_id TEXT NOT NULL UNIQUE,
+        PRIMARY KEY(case_id,node_id,card_id)
+      );
+
       CREATE TABLE IF NOT EXISTS cases_v1 (
         case_id TEXT PRIMARY KEY,
         adapter_world_id TEXT NOT NULL,
@@ -257,6 +263,13 @@ export class GseDatabase {
         VALUES (new.id, new.content, new.tags_json);
       END;
 
+      CREATE TABLE IF NOT EXISTS token_usage_v1 (
+        id INTEGER PRIMARY KEY, day TEXT NOT NULL, scope TEXT NOT NULL,
+        slot TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+        status TEXT NOT NULL, charged INTEGER NOT NULL, started INTEGER NOT NULL,
+        input INTEGER, output INTEGER, elapsed_ms INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS usage_day ON token_usage_v1(day,scope);
       CREATE TABLE IF NOT EXISTS budget_counters (
         bucket TEXT NOT NULL,
         key TEXT NOT NULL,

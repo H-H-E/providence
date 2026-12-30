@@ -13,6 +13,8 @@ export interface LlmConfig {
   macro: ModelSlotConfig;
   micro: ModelSlotConfig;
   dailyLimit: number;
+  dailyTokens?: number;
+  caseTokens?: number;
   maxConcurrentResponders: number;
   microRefine: boolean;
   microRefineTemperature: number;
@@ -25,6 +27,12 @@ function parseProvider(raw: string | undefined, fallback: ProviderKind): Provide
 }
 
 export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
+  function limit(key: string) {
+    if (env[key] === undefined) return undefined;
+    const n = Number(env[key]);
+    if (!Number.isSafeInteger(n) || n < 0) throw Error("Invalid " + key);
+    return n;
+  }
   const macroProvider = parseProvider(env.GSE_MACRO_PROVIDER, "mock");
   const microProvider = parseProvider(env.GSE_MICRO_PROVIDER, "mock");
   const refineRaw = (env.GSE_MICRO_REFINE ?? "false").trim().toLowerCase();
@@ -47,6 +55,8 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
       timeoutMs: Number(env.GSE_MICRO_TIMEOUT_MS || 12_000),
       temperature: Number(env.GSE_MICRO_TEMP || 0.55),
     },
+    dailyTokens: limit("GSE_DAILY_TOKENS"),
+    caseTokens: limit("GSE_CASE_DAILY_TOKENS"),
     dailyLimit: Math.min(10000, Math.max(0, Math.floor(Number(env.GSE_DAILY_CALLS ?? 100) || 0))),
     maxConcurrentResponders: Math.max(1, Math.min(64, Number(env.GSE_MAX_RESPONDERS || 16))),
     microRefine,

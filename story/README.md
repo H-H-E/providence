@@ -18,6 +18,10 @@ Story plays as an optional layer on a server. Classic Providence (`/pv`, root mo
 
 Paths are relative to `story/gse`. Auto-enrol on join, case-scoped state, leads and NPC shopkeepers are implemented on this branch.
 
+## Live Storylets and the builder
+
+[Build and test a case](docs/LIVE-STORYLETS.md) with the Storylet Studio runtime. Preview dependencies and missing items, choose a cooperation policy, set daily token limits and check measured usage. The three four-player examples opt into required cooperation. The Wayhouse keeps its solo route.
+
 ## Optional campaign experiments
 
 These two tools run separately from the Wayhouse server and the legacy council. Neither changes the default game or an existing save.

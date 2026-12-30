@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
 import { ModToGseMessageSchema } from "../schema/protocol.js";
-import { loadStoryPack } from "../schema/story-pack.js";
+import { loadStoryPack, serverPack } from "../schema/story-pack.js";
 import { GseDatabase } from "../memory/database.js";
 import { loadLlmConfig } from "../llm/config.js";
 import { LlmClient } from "../llm/provider.js";
@@ -29,7 +29,7 @@ export interface RunningGseServer {
 }
 
 export async function startGseServer(opts: GseServerOptions): Promise<RunningGseServer> {
-  const pack = loadStoryPack(opts.packPath);
+  const pack = serverPack(loadStoryPack(opts.packPath));
   const db = new GseDatabase(opts.dbPath ?? ":memory:");
   const llm = new LlmClient(loadLlmConfig(), db);
   const engine = new StoryEngine(pack, db, llm, opts.worldId ?? "default", opts.campaignPath ? loadCampaign(opts.campaignPath) : undefined);

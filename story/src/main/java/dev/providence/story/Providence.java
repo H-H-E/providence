@@ -485,7 +485,7 @@ public final class Providence {
         }
     }
 
-    private static void handleDialogueReply(ServerPlayer player, Payloads.DialogueReplyPayload reply) {
+    static void handleDialogueReply(ServerPlayer player, Payloads.DialogueReplyPayload reply) {
         Runtime rt = active;
         if (rt == null) return;
         JsonObject payload = new JsonObject();

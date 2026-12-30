@@ -75,8 +75,74 @@ public final class GseGameTest {
         return player;
     }
 
+    /** Optional profile. Connect the real adapter to a local Story server instead of the protocol stub. */
+    private static void liveStorylets(GameTestHelper h, String profile) {
+        h.assertTrue(ModList.get().isLoaded(profile), "Missing test mod " + profile);
+        var level = h.getLevel();
+        var origin = h.absolutePos(new BlockPos(2, 2, 2));
+        var rt = Providence.reconnectForUrl(level.getServer(),
+                "ws://127.0.0.1:" + Integer.getInteger("providence.storyletPort", 8787) + "/ws");
+        var players = new ArrayList<ServerPlayer>();
+        for (String name : List.of("Bo", "Kit", "Inez", "Sam"))
+            players.add(connect(level, name, origin.offset(players.size(), 0, 0)));
+        String[] items = System.getProperty("providence.storyletItems").split(",");
+        h.assertTrue(items.length == players.size(), "Provide four item IDs");
+        AtomicInteger step = new AtomicInteger(-1);
+        AtomicInteger ticks = new AtomicInteger();
+        h.onEachTick(() -> {
+            int at = step.get();
+            if (at == 5) return;
+            if (ticks.incrementAndGet() > 220) {
+                h.fail("No journal confirmation for step " + at + " " + rt.dispatcher.lastJournalFor(players.getFirst().getUUID()));
+                return;
+            }
+            try { Thread.sleep(25); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            if (!rt.client.isConnected()) return;
+            if (at < 0) {
+                var guide = rt.npcs.find("guide");
+                if (guide == null) return;
+                for (var p : players) {
+                    p.moveTo(guide.getX(), guide.getY(), guide.getZ());
+                    Providence.handleDialogueReply(p, new dev.providence.story.network.Payloads.DialogueReplyPayload(
+                            "guide", "choice", "lead:survey", "Investigate"));
+                }
+                step.incrementAndGet();
+                return;
+            }
+            for (var p : players) {
+                String json = rt.dispatcher.lastJournalFor(p.getUUID());
+                if (json.isEmpty()) return;
+                var journal = JsonParser.parseString(json).getAsJsonObject();
+                if (at == 4) {
+                    if (!json.contains("Shared discovery") || journal.getAsJsonArray("done").size() != 5) return;
+                } else if (journal.getAsJsonArray("objectives").isEmpty()
+                        || journal.getAsJsonArray("done").size() != at) return;
+            }
+            if (at == 4) {
+                step.incrementAndGet();
+                Providence.LOG.info("STORYLETS VERIFIED {} four contributors, four journals, shared ending", profile);
+                for (var p : players) level.getServer().getPlayerList().remove(p);
+                h.succeed();
+                return;
+            }
+            var player = players.get(at);
+            var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
+                    net.minecraft.resources.ResourceLocation.parse(profile + ":" + items[at]));
+            h.assertTrue(item != net.minecraft.world.item.Items.AIR, "Missing item " + items[at]);
+            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(item));
+            Providence.LOG.info("STORYLETS {} presents {}", player.getGameProfile().getName(), items[at]);
+            level.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "pvs show");
+            step.incrementAndGet();
+        });
+    }
+
     @GameTest(template = "council", timeoutTicks = 240)
     public static void gseAdapterEndToEnd(GameTestHelper h) {
+        String profile = System.getProperty("providence.storyletProfile", "");
+        if (!profile.isEmpty()) {
+            liveStorylets(h, profile);
+            return;
+        }
         boolean requireCobble = Boolean.getBoolean("providence.requireCobblemon");
         boolean cobbleLoaded = ModList.get().isLoaded("cobblemon");
         if (requireCobble) h.assertTrue(cobbleLoaded, "Cobblemon mod must be loaded for cobblemon profile");

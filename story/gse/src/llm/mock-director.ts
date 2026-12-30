@@ -188,7 +188,9 @@ export class MockDirector {
 
     // 5) Opening greeting or general conversation
     const nodeSummary = ctx.activeNodes[0]?.summary ?? ctx.npcState.agenda;
-    const greeting = ctx.npcMemory.length > 0
+    const hint = ctx.activeNodes.find(n => n.storylets)?.summary;
+    const greeting = ctx.choiceId === "ask_clue" && hint ? hint
+        : ctx.npcMemory.length > 0
           ? `Good to see you again, ${player.name}.${partyRemark} Right now: ${ctx.npcState.agenda}`
           : `I'm ${npc.name}, ${npc.role}.${partyRemark} ${nodeSummary}`;
 

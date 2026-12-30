@@ -12,6 +12,7 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | H-H-E | Direction | Support all three ways to play. Design for a regular 2–4 player party, friends who log in at different times and larger public servers with overlapping groups. [Multiplayer goals](ROADMAP.md#3-support-all-three-ways-to-play) |
 | 2026-12-29 | H-H-E | Preference | Demonstrate the story with players who have different personalities. Follow them across sessions and show when each starts needing the others. [Recorded season](SEASON.md) |
 | 2026-12-29 | H-H-E | Request | Use the actual Storylet Studio runtime to let four-player stories emerge across sessions in all three packs. Direct each turn from the available choices without scripting the campaigns in advance. [Sandbox](../story/gse/sandbox/README.md) |
+| 2026-12-29 | H-H-E | Request | Connect Storylets to live Minecraft on a separate branch and test four simulated players in each of the three mod profiles with the assistant directing. [Live cases](../story/docs/LIVE-STORYLETS.md) |
 | 2026-12-29 | H-H-E | Direction | Let server owners choose whether to require cooperation through configuration. Keep ordinary objectives soloable unless the operator explicitly requests required cooperation. |
 | 2026-12-29 | codecraft3r | Direction | Make Story an optional additive mode built on the GSE model, not a replacement for classic Providence ("the GSE model is meant to be the future but we aren't replacing anything"). A player who ignores Story keeps an unchanged experience; story guides through NPCs and leads instead of becoming the core interaction surface. [Additive plan](../story/docs/ADDITIVE-STORY-PLAN.md) |
 | 2026-12-29 | codecraft3r | Decision | Story's default must not use main's earlier voting/council structure: forced ballots push players into interactions and turn the story into a chore. Retire the council to a legacy optional pack; opt-in happens in dialogue by accepting a lead, players are auto-enrolled on login, and `/pvs leave` mutes. [Wayhouse default pack](../story/packs/wayhouse.yaml) |
@@ -37,6 +38,7 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 
 | Recorded | Contributor | Kind | View and rationale |
 | --- | --- | --- | --- |
+| 2026-12-29 | H-H-E | Direction | Use the builder to assemble coherent story structures. Give developers token monitoring and budgets as part of that work. [Builder and usage guide](../story/docs/LIVE-STORYLETS.md) |
 | 2026-12-29 | H-H-E | Direction | Let developers demo Providence with their own local agents. Keep the option to run a session with DeepSeek Flash through Vercel AI Gateway. [Director options](LOCAL-DEMO.md) |
 | 2026-12-29 | H-H-E | Request | For the four-player Story demonstration, have the assisting agent write the adaptations directly without launching a local model. |
 | 2026-12-29 | H-H-E | Preference | Get tested changes onto GitHub promptly so other contributors have a working foundation to build on. |

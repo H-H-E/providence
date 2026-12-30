@@ -1,0 +1,82 @@
+manifest:
+  id: ars_nouveau_fieldwork
+  title: A Voice in the Glass
+  description: What stayed inside the jar after the Source was drained?
+  version: 1.0.0
+  entryNodeId: evidence
+bounds:
+  canon: {toneRules: [Speak in short sentences. Ask for evidence.]}
+  capabilities: {allowlist: ['core:*']}
+  statePolicy: {declared: {}}
+  convergence: {}
+zones:
+  - {id: post, name: Field station, description: A covered field desk., stagingHint: {kind: near_player}}
+cast:
+  - id: guide
+    name: Pax
+    role: Scribe
+    persona: Quiet until someone offers real evidence.
+    speechStyle: Curious and concise.
+    homeZoneId: post
+    agenda: What stayed inside the jar after the Source was drained?
+leads:
+  - {id: survey, actorId: guide, nodeId: evidence, title: A Voice in the Glass, description: 'Compare evidence. Hold each item and use /pvs show.'}
+plot:
+  cooperation: {mode: required, contributors: 4}
+  nodes:
+    - id: evidence
+      act: 1
+      title: A Voice in the Glass
+      summary: What stayed inside the jar after the Source was drained?
+      storylets:
+        mod: ars_nouveau
+        goal: 4
+        cards:
+          - id: vessel
+            title: 'Show source jar with /pvs show'
+            event: player.item_shown
+            target: ars_nouveau:source_jar
+            after: []
+            result: The empty jar still hums when a stranger holds it.
+          - id: charge
+            title: 'Show source gem with /pvs show'
+            event: player.item_shown
+            target: ars_nouveau:source_gem
+            after: []
+            result: The gem records a second pulse under the first.
+          - id: water
+            title: 'Show water essence with /pvs show'
+            event: player.item_shown
+            target: ars_nouveau:water_essence
+            after: ["vessel", "charge"]
+            result: Condensation spells a name on the inside of the glass.
+          - id: spark
+            title: 'Show fire essence with /pvs show'
+            event: player.item_shown
+            target: ars_nouveau:fire_essence
+            after: ["vessel", "charge"]
+            result: Two voices argue when the seal gets warm.
+          - id: focus
+            title: 'Show wand with /pvs show'
+            event: player.item_shown
+            target: ars_nouveau:wand
+            after: ["vessel", "charge"]
+            result: The wand separates the voices long enough to hear a request.
+      outcomes:
+        - id: together
+          route: team
+          label: Shared discovery
+          agentSelectable: false
+          nextNodeIds: [home]
+          summaryTemplate: The scribe leaves the seal open for the witnesses to answer together.
+        - id: alone
+          route: solo
+          label: Personal discovery
+          agentSelectable: false
+          nextNodeIds: [home]
+          summaryTemplate: The scribe puts the glass back under seal.
+    - id: home
+      act: 2
+      title: Back at the desk
+      summary: The field notes are filed.
+      isEnding: true

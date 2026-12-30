@@ -114,6 +114,7 @@ leads:
     title: Look into the silent wheel
     description: Corwin wants a hand with the old mill wheel that stopped after the winter floods.
 plot:
+  cooperation: {mode: optional, contributors: 2}
   nodes:
     - id: cellar
       act: 1
@@ -128,6 +129,7 @@ plot:
           zoneId: cellar
       outcomes:
         - id: cellar_coop
+          route: team
           label: Two sets of hands bail the cellar
           agentSelectable: false
           condition:
@@ -137,6 +139,7 @@ plot:
           nextNodeIds: [mill]
           summaryTemplate: Together they bail the cellar dry and find the sluice gate jammed open with reeds.
         - id: cellar_solo
+          route: solo
           label: One pair of hands patches the cellar
           agentSelectable: false
           condition:
@@ -160,6 +163,7 @@ plot:
           zoneId: millpond
       outcomes:
         - id: mill_coop
+          route: team
           label: Two helpers raise the wheel
           agentSelectable: false
           condition:
@@ -169,6 +173,7 @@ plot:
           nextNodeIds: [dawn]
           summaryTemplate: With two pairs of hands the wheel turns freely and the mill sings again.
         - id: mill_solo
+          route: solo
           label: One worker forces the wheel
           agentSelectable: false
           condition:

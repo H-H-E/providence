@@ -1,8 +1,12 @@
 #!/usr/bin/env node
+import { DatabaseSync } from "node:sqlite";
+import { usageReport } from "./llm/meter.js";
+import { loadLlmConfig } from "./llm/config.js";
+import { preview } from "./tools/preview.js";
 import { parseArgs } from "node:util";
 import { additivePackPath, demo, legacyDemo } from "./demo.js";
 import { startGseServer } from "./server/server.js";
-import { loadStoryPack } from "./schema/story-pack.js";
+import { loadStoryPack, serverPack } from "./schema/story-pack.js";
 import { validateStoryPackPath } from "./validator/validate-pack.js";
 import { buildRecipes, type RecipesTarget } from "./tools/recipe-compile.js";
 import { auditStoryPack, auditWorldDatabase, renderPackAuditText, renderWorldAuditText } from "./audit/audit.js";
@@ -12,6 +16,8 @@ const { values, positionals } = parseArgs({
   options: {
     pack: { type: "string", default: additivePackPath },
     campaign: { type: "string" },
+    day: { type: "string" },
+    exclude: { type: "string", multiple: true },
     db: { type: "string", default: "data/story.sqlite" },
     port: { type: "string", default: "8787" },
     legacy: { type: "boolean", default: false },
@@ -26,6 +32,8 @@ function usage(): void {
   console.log(`Usage:
   node dist/cli.js demo [--legacy]
   node dist/cli.js serve [--pack file] [--campaign file] [--db file] [--port n]
+  node dist/cli.js usage --db file [--day YYYY-MM-DD]
+  node dist/cli.js pack preview <packPath> [--exclude targetId ...]
   node dist/cli.js pack validate <packPath>
   node dist/cli.js pack build-recipes <packPath> --target datapack|kubejs --out <dir>
   node dist/cli.js pack audit <packPath> [--json] [--kubejs <dir>]
@@ -109,7 +117,17 @@ function runAuditWorld(): void {
   }
 }
 
-if (positionals[0] === "demo") {
+if (positionals[0] === "usage") {
+  const db = new DatabaseSync(values.db, { readOnly: true });
+  try {
+    const report = usageReport(db, loadLlmConfig(), values.day);
+    const output = report.metered ? report : {
+      day: report.day, metered: false, calls: report.calls, charged: null,
+      warning: "This database predates token metering. No historical token counts are available."
+    };
+    console.log(JSON.stringify(output, null, 2));
+  } finally { db.close(); }
+} else if (positionals[0] === "demo") {
   if (values.legacy) await legacyDemo();
   else await demo();
 } else if (positionals[0] === "serve") {
@@ -132,6 +150,12 @@ if (positionals[0] === "demo") {
   if (!sub || !packPath) {
     usage();
     process.exitCode = 2;
+  } else if (sub === "preview") {
+    if (!validateStoryPackPath(packPath).valid) runPackValidate(packPath);
+    else {
+      const pack = serverPack(loadStoryPack(packPath));
+      console.log(JSON.stringify(preview(pack, loadLlmConfig(), values.exclude), null, 2));
+    }
   } else if (sub === "validate") {
     runPackValidate(packPath);
   } else if (sub === "build-recipes") {

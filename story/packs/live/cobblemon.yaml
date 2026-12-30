@@ -1,0 +1,82 @@
+manifest:
+  id: cobblemon_fieldwork
+  title: The Berry Census
+  description: Why are the orchard nests empty?
+  version: 1.0.0
+  entryNodeId: evidence
+bounds:
+  canon: {toneRules: [Speak in short sentences. Ask for evidence.]}
+  capabilities: {allowlist: ['core:*']}
+  statePolicy: {declared: {}}
+  convergence: {}
+zones:
+  - {id: post, name: Field station, description: A covered field desk., stagingHint: {kind: near_player}}
+cast:
+  - id: guide
+    name: Lin
+    role: Ranger
+    persona: Quiet until someone offers real evidence.
+    speechStyle: Curious and concise.
+    homeZoneId: post
+    agenda: Why are the orchard nests empty?
+leads:
+  - {id: survey, actorId: guide, nodeId: evidence, title: The Berry Census, description: 'Compare evidence. Hold each item and use /pvs show.'}
+plot:
+  cooperation: {mode: required, contributors: 4}
+  nodes:
+    - id: evidence
+      act: 1
+      title: The Berry Census
+      summary: Why are the orchard nests empty?
+      storylets:
+        mod: cobblemon
+        goal: 4
+        cards:
+          - id: trace
+            title: 'Show oran berry with /pvs show'
+            event: player.item_shown
+            target: cobblemon:oran_berry
+            after: []
+            result: Little tooth marks run under the ferry ramp.
+          - id: bait
+            title: 'Show red apricorn with /pvs show'
+            event: player.item_shown
+            target: cobblemon:red_apricorn
+            after: []
+            result: A discarded shell holds a tuft of wet fur.
+          - id: fruit
+            title: 'Show pecha berry with /pvs show'
+            event: player.item_shown
+            target: cobblemon:pecha_berry
+            after: ["trace"]
+            result: A pink stain connects the ramp to the old orchard.
+          - id: rescue
+            title: 'Show poke ball with /pvs show'
+            event: player.item_shown
+            target: cobblemon:poke_ball
+            after: ["trace", "bait"]
+            result: The empty ball belongs to the rescue team.
+          - id: feed
+            title: 'Show sitrus berry with /pvs show'
+            event: player.item_shown
+            target: cobblemon:sitrus_berry
+            after: ["fruit", "bait"]
+            result: The ranger finds a second feeding path above the tide.
+      outcomes:
+        - id: together
+          route: team
+          label: Shared discovery
+          agentSelectable: false
+          nextNodeIds: [home]
+          summaryTemplate: The ranger keeps the nesting site off public maps and hands watch duty to the team.
+        - id: alone
+          route: solo
+          label: Personal discovery
+          agentSelectable: false
+          nextNodeIds: [home]
+          summaryTemplate: The ranger marks the nursery for another survey.
+    - id: home
+      act: 2
+      title: Back at the desk
+      summary: The field notes are filed.
+      isEnding: true
