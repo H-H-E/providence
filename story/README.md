@@ -1,6 +1,20 @@
 # Providence Story
 
-Original Providence 1.1 is the default. Its build, saves, /pv commands and campaign remain independent. This optional add-on adapts five parts of John's GSE work from john/gse at ff2d0aa. It has a separate mod ID, /pvs commands and one SQLite database per world. Installing it adds a parallel scenario. It does not import existing council progress.
+Original Providence 1.1 is the default. Its build, saves, /pv commands and campaign remain independent. This optional add-on adapts five parts of John's GSE work from john/gse at ff2d0aa. It has a separate mod ID, /pvs commands and one SQLite database per world. Installing it adds ambient NPCs and leads, not a parallel scenario. It does not import existing council progress.
+
+## Additive mode
+
+Story plays as an optional layer on a server. Classic Providence (`/pv`, root mod) is untouched, and a player who ignores Story gets no assignment, no objective and no message.
+
+- **Default pack** · `packs/wayhouse.yaml` (*The Wayhouse*) — a small case with a few NPCs and beats, each with a solo route and a cheaper co-op route. `serve` and `demo` use it with no campaign and no flags.
+- **Opting in** · talk to an NPC and accept a lead in the dialogue choices. Declining is silent and the lead stays on offer. Accepting opens a case scoped to your group.
+- **Journal and HUD** · objectives appear in the journal (`J`) and the one-line HUD only after you accept a lead. They complete from world facts: entering a zone, showing or holding an item, an advancement, a craft or a dialogue choice. No broadcasts, timers or forced prompts.
+- **Solo and co-op** · every normal beat is finishable alone; a second player makes it cheaper, shorter or opens an optional outcome.
+- **Commands** · `/pvs status`, `/pvs journal`, `/pvs waypoint`, `/pvs leave` (mutes you; `/pvs join` resumes). `/pvs council …` exists only with the legacy pack.
+- **Legacy Switchyard** · the four-seat council mystery stays in `packs/legacy/switchyard.yaml`, with its campaigns in `packs/legacy/campaigns/`. Run it explicitly:
+  `node dist/cli.js serve --pack ../packs/legacy/switchyard.yaml --campaign ../packs/legacy/campaigns/last-carriage.yaml --db data/yard.sqlite`
+
+Paths are relative to `story/gse`. The pack move, auto-enrol on join and case-scoped state are being implemented on this branch.
 
 ## Run the example
 
@@ -13,21 +27,21 @@ pnpm test
 node dist/cli.js demo
 ```
 
-The demo feeds scripted events to the same story engine as the server. It uses authored plans, in-memory saves and no model calls.
+The demo feeds scripted events to the same story engine as the server. It runs the default Wayhouse pack with authored plans, in-memory saves and no model calls.
 
 ## Where to build
 
 | Feature | Start here |
 | --- | --- |
-| NPCs | [Cast, zones and plot](packs/switchyard.yaml) and [entity code](src/main/java/dev/providence/story/npc) |
+| NPCs and leads | [Cast, zones and leads](packs/wayhouse.yaml) and [entity code](src/main/java/dev/providence/story/npc) |
 | Memory | [SQLite storage and retrieval](gse/src/memory) |
-| Director | [Campaign config](campaigns/last-carriage.yaml), [adaptation](gse/src/campaigns/adapt.ts) and [server rules](gse/src/campaigns/council.ts) |
-| UI | [Dialogue, journal and objective HUD](src/main/java/dev/providence/story/client) |
+| Dialogue and cases | [Story engine](gse/src/engine/story-engine.ts), [dialogue, journal and objective HUD](src/main/java/dev/providence/story/client) and [NPC responses](gse/src/llm) |
+| Legacy council | [Switchyard pack](packs/legacy/switchyard.yaml), [campaign config](packs/legacy/campaigns/last-carriage.yaml) and [council rules](gse/src/campaigns/council.ts) |
 | Optional Cobblemon | [Runtime bridge](src/main/java/dev/providence/story/compat/cobblemon) |
 
-Copy the pack and campaign YAML for a new setting. Declare four roles, two ballot choices, supported evidence events and optional mod requirements. The adapter advertises mod IDs, capabilities and event types. New item checks can use player.item_shown with a namespaced itemId. New gameplay events need a server adapter. Keep council_resolved as the ending condition.
+Copy the pack YAML for a new setting. Declare NPCs and zones, the leads they offer, the objectives that follow and the events that prove them, plus optional mod requirements. The adapter advertises mod IDs, capabilities and event types. New item checks can use player.item_shown with a namespaced itemId. New gameplay events need a server adapter. The legacy council pack additionally declares four roles, its ballot choices and `council_resolved` as its ending; additive packs do not.
 
-The default auto mode uses a configured model or the first compatible [authored plan](campaigns/plans). Cobblemon takes precedence over Create when both are present. Set adaptation to authored to skip model adaptation or required to fail if no validated model plan is available. The model chooses contacts, tasks and prose. The engine validates IDs, checks proof and counts ballots. Pairings are currently fixed for four players. Use a fresh database for a different campaign or world.
+When model drafting is enabled for a campaign, the default auto mode uses a configured model or the first compatible [authored plan](packs/legacy/campaigns/plans). Set adaptation to authored to skip model adaptation or required to fail if no validated model plan is available. The model proposes contacts, tasks and prose; the engine validates IDs and checks proof. The legacy Switchyard campaign still fixes pairings for four players. Use a fresh database for a different pack or world.
 
 Model calls are off by default. Set GSE_MACRO_PROVIDER to openai, anthropic or gemini, then set GSE_MACRO_MODEL and GSE_MACRO_API_KEY in the server environment. GSE_MACRO_BASE_URL supports a compatible endpoint. GSE_MICRO_* independently enables NPC responses. GSE_DAILY_CALLS defaults to 100. Keep credentials out of packs. Use GSE_AUTH_TOKEN and matching authToken in config/providence-gse.properties on shared hosts.
 
@@ -44,14 +58,16 @@ cp build/libs/providence-1.1.0.jar run-tests/combined/mods/*.jar story/run-tests
 ./gradlew -p story build runGameTestServer
 ./gradlew -p story runGameTestServer -PrequireCobblemon=true
 cd story/gse
-node dist/cli.js serve --pack ../packs/switchyard.yaml --campaign ../campaigns/last-carriage.yaml --db data/yard.sqlite
+node dist/cli.js serve --db data/wayhouse.sqlite
+# legacy council pack:
+node dist/cli.js serve --pack ../packs/legacy/switchyard.yaml --campaign ../packs/legacy/campaigns/last-carriage.yaml --db data/yard.sqlite
 ```
 
-Install the original jar and story/build/libs/providence-story-1.0.0.jar on the test server and clients. The sidecar listens on loopback port 8787. Start it before the game. Use /pvs council join merchant, scout, medic or engineer, one role per person. Open the journal with J. Talk to the indicated NPC. Both partners must use /pvs council share NAME within six blocks and 60 seconds. Show a held item with /pvs council show or complete the indicated mod event. Vote with /pvs council vote families or /pvs council vote pump. Use /pvs leave to pause participation. Seats stay reserved.
+Install the original jar and story/build/libs/providence-story-1.0.0.jar on the test server and clients. The sidecar listens on loopback port 8787. Start it before the game. Talk to an NPC, accept its lead in dialogue and open the journal with J; `/pvs waypoint` points at the current objective, `/pvs status` shows the case, and `/pvs leave` mutes you until `/pvs join`. With the legacy pack only, `/pvs council join merchant, scout, medic or engineer` reserves a seat, both partners use `/pvs council share NAME` within six blocks and 60 seconds, `/pvs council show` presents a held item, and `/pvs council vote families` or `pump` tallies the ending.
 
 ## The Last Carriage · replay spoilers
 
-Noura matches her sister's freight manifest against Tarek's half tickets. Twelve missing crates are twelve children booked as freight to cross a closed border. Salma and Idris discover that each passing train shakes the clinic pump seal loose.
+Spoilers for the legacy Switchyard pack. Noura matches her sister's freight manifest against Tarek's half tickets. Twelve missing crates are twelve children booked as freight to cross a closed border. Salma and Idris discover that each passing train shakes the clinic pump seal loose.
 
 Noura needs Salma's discharge list to identify the children and learn how long the ward can hold. Tarek needs Idris's pump measurements to work out what the bridge can carry. Removing the casing makes room for six children. The vote goes 3–1 for all twelve. Their families spend the night bailing out the clinic. A tie sends six children beside a dismantled pump.
 

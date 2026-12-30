@@ -1,6 +1,8 @@
 # Providence Story — additive mode plan
 
-Status: agreed design from grilling rounds 1–2; plan only, no code yet.
+Status: agreed design from grilling rounds 1–2; Phases 0–3 implemented on this branch
+(roadmap rewrite, council retired from default, auto-enrol on join, case-scoped state,
+leads + Wayhouse default pack, tests green). Phases 4–9 remain.
 Branch: `john/gse-merged-enhanced` (off `origin/main` 45cb24b).
 Companion: `docs/ROADMAP.md` is rewritten in Phase 0 to match this plan. The earlier
 integration draft (`~/.gemini/antigravity/scratch/providence-gse/docs/INTEGRATIONS-PLAN.md`)
@@ -16,8 +18,10 @@ plot nodes, facts, events and NPCs. It must never become the core interaction su
 - Ignoring Story changes nothing for a player. Classic Providence (`/pv`, root mod) is untouched.
 - Guidance comes from NPCs, the Journal and a one-line HUD — never auto-toasts, teleports,
   forced invites, broadcasts about leads, or grind gates.
-- **Co-op is preferred, not required**: every beat is completable solo via an alternate route;
-  the co-op path is much shorter/cheaper (preferred), never the only option, never blocking.
+- **Co-op is preferred, not required**: every normal beat is completable solo via an alternate
+  route; the co-op path is much shorter/cheaper (preferred), never the only option, never
+  blocking. A designated large world-mutation beat may be the one exception (kept open, not
+  implemented).
 
 ## Decisions locked in grilling
 
@@ -27,7 +31,7 @@ plot nodes, facts, events and NPCs. It must never become the core interaction su
 | D2 | Retire council (4 seats, fixed pair meetings, sealed ballots, `council_resolved`) from default Story. No votes of any kind in Story. Classic `/pv` councils untouched. `switchyard.yaml` + `campaigns/` stay only as a legacy pack. |
 | D3 | Bring back **shops + NPC shopkeepers + economy + item/currency rewards** now (the only lost-GSE feature pulled forward this round). |
 | D4 | Rewrite ROADMAP.md to the additive GSE model; keep its goals and acceptance gates; add additive/anti-chore gates; mark Switchyard legacy. |
-| D5 | Dependency model: every beat soloable via alternate route; co-op preferred (much easier); never quorum/blocking. |
+| D5 | Dependency model: co-op is preferred and can be strictly better; every normal beat soloable via alternate route; co-op MAY be required only for designated large world-mutation beats (kept open, not implemented); never quorum/blocking. |
 | D6 | Event flow: **auto-enroll on player join** (the `participates` gate goes away as an entry requirement); opt-in is in-fiction; `/pvs leave` stays as an opt-out (mute); `/pvs join` is no longer required (restore-only). |
 | D7 | **Case-scoped state**: case/group is the unit of plot, world facts, NPC context (state/memory/relationships), objectives and budgets. Join/leave freely; one active case per player; parallel cases per world allowed. |
 | D8 | Guidance: talk → accept lead in dialogue → Journal + one-line HUD tracking; silent decline; no auto-HUD, no broadcasts, no timers. Objectives complete via facts from events (zone, item held/show, advancement, craft, dialogue choice, shop purchase). |
@@ -38,10 +42,13 @@ plot nodes, facts, events and NPCs. It must never become the core interaction su
 
 1. **Additive gate** — with no dialogue interaction: no HUD change, no journal entries, no chats,
    no state changes, no commands required. Classic `/pv` and vanilla play are unaffected.
-2. **Soloable gate** — for every beat in the default pack, a single player can finish the case
-   using an alternate route (NPC, item, or `any` precondition). No beat requires another player.
+2. **Soloable gate** — for every normal beat in the default pack, a single player can finish
+   the case using an alternate route (NPC, item, or `any` precondition). No normal beat requires
+   another player; a designated large world-mutation beat may (see gate 3).
 3. **Co-op-preferred gate** — with a second player the same beat is strictly cheaper/shorter
-   (or unlocks an optional outcome); the co-op path is never the only option.
+   (or unlocks an optional outcome); the co-op path is never the only option for a normal beat.
+   **Allowed exception:** designated large world-mutation beats may require co-op. Kept open and
+   documented, not implemented.
 4. **Anti-chore gate** — no mandatory commands, timers, waiting phases, repeat-grind objectives,
    or notifications outside the Journal/one-line HUD.
 5. **Opt-out gate** — `/pvs leave` silences a player's contribution; rejoin restores; nothing
@@ -51,6 +58,9 @@ plot nodes, facts, events and NPCs. It must never become the core interaction su
 7. **ROADMAP gates kept** — pack preview without model/live save; validated LLM-drafted campaign
    with keyless authored fallback; regular party / staggered sessions / public server; modpack
    trial with separate evidence types.
+
+Note: the large-mutation exception above is the only allowed case where a beat may need more
+than one player. It stays in the docs so a pack can use it deliberately; nothing implements it yet.
 
 ## Baseline (audit recap)
 
