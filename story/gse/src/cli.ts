@@ -14,6 +14,7 @@ const { values, positionals } = parseArgs({
     campaign: { type: "string" },
     db: { type: "string", default: "data/story.sqlite" },
     port: { type: "string", default: "8787" },
+    host: { type: "string" },
     legacy: { type: "boolean", default: false },
     target: { type: "string" },
     out: { type: "string" },
@@ -26,7 +27,7 @@ const { values, positionals } = parseArgs({
 function usage(): void {
   console.log(`Usage:
   node dist/cli.js demo [--legacy]
-  node dist/cli.js serve [--pack file] [--campaign file] [--db file] [--port n]
+  node dist/cli.js serve [--pack file] [--campaign file] [--db file] [--port n] [--host addr]
   node dist/cli.js pack validate <packPath>
   node dist/cli.js pack build-recipes <packPath> --target datapack|kubejs --out <dir>
   node dist/cli.js pack audit <packPath> [--json] [--kubejs <dir>]
@@ -131,6 +132,7 @@ if (positionals[0] === "demo") {
     packPath: values.pack,
     campaignPath: values.campaign,
     dbPath: values.db,
+    host: values.host ?? process.env.GSE_HOST,
     port: Number(values.port),
     authToken: process.env.GSE_AUTH_TOKEN,
   });
