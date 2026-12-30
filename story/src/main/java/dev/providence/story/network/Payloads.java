@@ -110,6 +110,18 @@ public final class Payloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    public record FeedbackPayload(String text) implements CustomPacketPayload {
+        public static final Type<FeedbackPayload> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath("providence_story", "feedback"));
+
+        public static final StreamCodec<RegistryFriendlyByteBuf, FeedbackPayload> CODEC = StreamCodec.of(
+                (buf, p) -> buf.writeUtf(p.text(), 256),
+                buf -> new FeedbackPayload(buf.readUtf(256))
+        );
+
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     public record OverhearPayload(String npcName, String excerpt) implements CustomPacketPayload {
         public static final Type<OverhearPayload> TYPE =
                 new Type<>(ResourceLocation.fromNamespaceAndPath("providence_story", "overhear"));

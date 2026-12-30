@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.providence.story.Providence;
 import dev.providence.story.bridge.CapabilityHandler;
+import dev.providence.story.bridge.Feedback;
 import dev.providence.story.bridge.GseClient;
 import dev.providence.story.bridge.ZoneManager;
 import dev.providence.story.compat.CompatUtil;
@@ -165,6 +166,7 @@ public final class IronsBridge implements CapabilityHandler, AutoCloseable {
         boolean alreadyKnown = spell.isLearned(player);
         if (!alreadyKnown) {
             magicData.getSyncedData().learnSpell(spell, true);
+            Feedback.notify(player, "Learned spell: " + spell.getSpellName() + ".");
         }
 
         JsonObject out = new JsonObject();

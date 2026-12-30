@@ -29,6 +29,17 @@ public final class DialogueScreen extends Screen {
     private int scrollOffset;
     private List<FormattedCharSequence> cachedLines = List.of();
     private int panelLeft, panelTop, panelW, choiceX;
+    private record Notice(String text, long expiresAt) {}
+    private final List<Notice> notices = new ArrayList<>();
+
+    /** Shows a short server action confirmation (grant, payment, handover) inside the dialogue panel. */
+    public void pushNotice(String text) {
+        if (text == null || text.isBlank()) return;
+        long now = System.currentTimeMillis();
+        notices.removeIf(n -> n.expiresAt() <= now);
+        notices.add(new Notice(text, now + 6000L));
+        while (notices.size() > 3) notices.remove(0);
+    }
 
     public DialogueScreen(Payloads.OpenDialoguePayload initial) {
         super(Component.literal(initial.npcName()));
@@ -237,9 +248,29 @@ public final class DialogueScreen extends Screen {
         }
     }
 
+    private void renderNotices(GuiGraphics g) {
+        long now = System.currentTimeMillis();
+        notices.removeIf(n -> n.expiresAt() <= now);
+        if (notices.isEmpty()) return;
+        int maxW = Math.max(120, panelW - 20);
+        if (!state.choices().isEmpty()) {
+            maxW = Math.max(120, Math.min(maxW, choiceX - panelLeft - 20));
+        }
+        int y = panelTop - 30;
+        for (int i = notices.size() - 1; i >= 0; i--) {
+            if (y < 4) break;
+            String clipped = this.font.plainSubstrByWidth("✦ " + notices.get(i).text(), maxW);
+            int w = this.font.width(clipped);
+            g.fill(panelLeft + 6, y - 1, panelLeft + 6 + w + 8, y + 10, 0xB012100E);
+            g.drawString(this.font, clipped, panelLeft + 10, y, RpgUi.BRASS_BRIGHT, true);
+            y -= 12;
+        }
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
+        renderNotices(g);
     }
 
     @Override

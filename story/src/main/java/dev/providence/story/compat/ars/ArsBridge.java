@@ -10,6 +10,7 @@ import com.hollingsworth.arsnouveau.common.capability.ANPlayerDataCap;
 import com.hollingsworth.arsnouveau.setup.registry.CapabilityRegistry;
 import dev.providence.story.Providence;
 import dev.providence.story.bridge.CapabilityHandler;
+import dev.providence.story.bridge.Feedback;
 import dev.providence.story.bridge.GseClient;
 import dev.providence.story.bridge.ZoneManager;
 import dev.providence.story.compat.CompatUtil;
@@ -158,6 +159,7 @@ public final class ArsBridge implements CapabilityHandler, AutoCloseable {
         boolean unlocked = alreadyKnown || data.unlockGlyph(part);
         if (unlocked && !alreadyKnown) {
             data.syncToClient(player);
+            Feedback.notify(player, "Unlocked glyph: " + part.getLocaleName() + ".");
         }
 
         JsonObject out = new JsonObject();

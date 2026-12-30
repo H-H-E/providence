@@ -524,7 +524,11 @@ public final class CapabilityDispatcher {
             }
             if (!lines.isEmpty()) stack.set(DataComponents.LORE, new ItemLore(lines));
         }
-        InventoryOps.add(p, stack);
+        boolean fit = InventoryOps.add(p, stack);
+        String label = stack.getHoverName().getString();
+        String message = "Received " + count + "× " + label + ".";
+        if (!fit) message += " (Inventory full — some dropped at your feet.)";
+        Feedback.notify(p, message);
         JsonObject res = new JsonObject();
         res.addProperty("itemId", itemId);
         res.addProperty("count", count);
@@ -554,6 +558,7 @@ public final class CapabilityDispatcher {
         if (!InventoryOps.remove(p, item, count)) {
             return CapabilityHandler.CommandResult.failure("Could not remove " + count + "x " + itemId);
         }
+        Feedback.notify(p, "Handed over " + count + "× " + new ItemStack(item).getHoverName().getString() + ".");
         JsonObject res = new JsonObject();
         res.addProperty("itemId", itemId);
         res.addProperty("count", count);

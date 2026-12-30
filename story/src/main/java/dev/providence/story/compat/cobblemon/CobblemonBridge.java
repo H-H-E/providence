@@ -43,6 +43,7 @@ import com.google.gson.JsonObject;
 import dev.providence.story.Providence;
 import dev.providence.story.WorldStateData;
 import dev.providence.story.bridge.CapabilityHandler;
+import dev.providence.story.bridge.Feedback;
 import dev.providence.story.bridge.GseClient;
 import dev.providence.story.bridge.MapSettingsManager;
 import dev.providence.story.bridge.PendingChoices;
@@ -726,6 +727,7 @@ public final class CobblemonBridge implements CapabilityHandler, PlayerJoinAware
             PCPosition pos = pc.getFirstAvailablePosition();
             if (pos == null) return CommandResult.failure("PC is full");
             pc.set(pos, mon);
+            notifyGiven(p, mon, "pc");
             emitGiven(p, mon, "pc", pos, null);
             return CommandResult.success(giveResult(mon, "pc", pos, null));
         }
@@ -733,6 +735,7 @@ public final class CobblemonBridge implements CapabilityHandler, PlayerJoinAware
         PartyPosition slot = party.getFirstAvailablePosition();
         if (slot != null) {
             party.set(slot, mon);
+            notifyGiven(p, mon, "party");
             emitGiven(p, mon, "party", null, slot);
             return CommandResult.success(giveResult(mon, "party", null, slot));
         }
@@ -1052,6 +1055,12 @@ public final class CobblemonBridge implements CapabilityHandler, PlayerJoinAware
         return res;
     }
 
+    private void notifyGiven(ServerPlayer p, Pokemon mon, String destination) {
+        String name = mon.getDisplayName(false).getString();
+        String where = "pc".equals(destination) ? "was sent to your PC" : "joined your party";
+        Feedback.notify(p, name + " Lv. " + mon.getLevel() + " " + where + ".");
+    }
+
     private void emitGiven(ServerPlayer p, Pokemon mon, String destination, PCPosition pcPos, PartyPosition slot) {
         JsonObject payload = new JsonObject();
         payload.addProperty("species", mon.getSpecies().getName());
@@ -1136,6 +1145,7 @@ public final class CobblemonBridge implements CapabilityHandler, PlayerJoinAware
                 if (slot != null) {
                     party.set(slot, preview);
                     clearPending(player);
+                    notifyGiven(player, preview, "party");
                     emitGiven(player, preview, "party", null, slot);
                     return;
                 }

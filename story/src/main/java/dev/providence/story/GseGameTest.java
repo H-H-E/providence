@@ -6,6 +6,7 @@ import dev.providence.story.npc.StoryNpcEntity;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ClientInformation;
@@ -69,8 +70,22 @@ public final class GseGameTest {
     }
 
     private static ServerPlayer connect(ServerLevel level, String name, BlockPos pos) {
+        return connect(level, name, pos, null);
+    }
+
+    private static ServerPlayer connect(ServerLevel level, String name, BlockPos pos, List<String> chatSink) {
         GameProfile profile = new GameProfile(UUID.randomUUID(), name);
-        ServerPlayer player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
+        ServerPlayer player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault()) {
+            @Override
+            public void sendSystemMessage(Component component) {
+                if (chatSink != null) chatSink.add(component.getString());
+            }
+
+            @Override
+            public void sendSystemMessage(Component component, boolean actionBar) {
+                if (chatSink != null) chatSink.add(component.getString());
+            }
+        };
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);
         NetworkRegistry.configureMockConnection(connection);
@@ -110,7 +125,8 @@ public final class GseGameTest {
         h.assertTrue(guard.allow(guardPlayer), "Guard should allow again after the window slides");
 
         BlockPos origin = h.absolutePos(new BlockPos(2, 2, 2));
-        ServerPlayer ash = connect(level, "Ash", origin);
+        List<String> ashChat = Collections.synchronizedList(new ArrayList<>());
+        ServerPlayer ash = connect(level, "Ash", origin, ashChat);
         ServerPlayer maya = connect(level, "Maya", origin.offset(2, 0, 0));
 
         // 1) Define a manual zone through the real command handler
@@ -378,6 +394,45 @@ public final class GseGameTest {
                         JsonObject customWp = hud.getAsJsonObject("customWaypoint");
                         h.assertTrue("Custom Safe Box".equals(customWp.get("label").getAsString()), "Unexpected customWaypoint label");
                         h.assertTrue(customWp.get("hasCoords").getAsBoolean(), "Expected hasCoords on customWaypoint");
+
+                        // Player-visible action feedback: grants, handovers and charges must confirm in chat.
+                        JsonObject grant = new JsonObject();
+                        grant.addProperty("playerId", ash.getUUID().toString());
+                        grant.addProperty("itemId", "minecraft:diamond");
+                        grant.addProperty("count", 2);
+                        grant.addProperty("displayName", "Test Gem");
+                        var grantRes = Providence.runtime().dispatcher.dispatch("core:item_grant", grant);
+                        h.assertTrue(grantRes.ok(), "core:item_grant failed: " + grantRes.error());
+                        h.assertTrue(dev.providence.story.bridge.InventoryOps.countById(ash, "minecraft:diamond") >= 2,
+                                "Expected granted items in inventory");
+                        h.assertTrue(ashChat.stream().anyMatch(m -> m.contains("Received 2× Test Gem")),
+                                "Expected item grant feedback in chat, got " + ashChat);
+
+                        JsonObject remove = new JsonObject();
+                        remove.addProperty("playerId", ash.getUUID().toString());
+                        remove.addProperty("itemId", "minecraft:diamond");
+                        remove.addProperty("count", 2);
+                        var removeRes = Providence.runtime().dispatcher.dispatch("core:item_remove", remove);
+                        h.assertTrue(removeRes.ok(), "core:item_remove failed: " + removeRes.error());
+                        h.assertTrue(ashChat.stream().anyMatch(m -> m.contains("Handed over 2× Diamond")),
+                                "Expected item removal feedback in chat, got " + ashChat);
+
+                        String symbol = Providence.runtime().economy.currencySymbol();
+                        JsonObject grantCur = new JsonObject();
+                        grantCur.addProperty("playerId", ash.getUUID().toString());
+                        grantCur.addProperty("amount", 12);
+                        var grantCurRes = Providence.runtime().dispatcher.dispatch("econ:grant_currency", grantCur);
+                        h.assertTrue(grantCurRes.ok(), "econ:grant_currency failed: " + grantCurRes.error());
+                        h.assertTrue(ashChat.stream().anyMatch(m -> m.contains("Received " + symbol + "12")),
+                                "Expected currency grant feedback in chat, got " + ashChat);
+
+                        JsonObject chargeCur = new JsonObject();
+                        chargeCur.addProperty("playerId", ash.getUUID().toString());
+                        chargeCur.addProperty("amount", 5);
+                        var chargeCurRes = Providence.runtime().dispatcher.dispatch("econ:charge_currency", chargeCur);
+                        h.assertTrue(chargeCurRes.ok(), "econ:charge_currency failed: " + chargeCurRes.error());
+                        h.assertTrue(ashChat.stream().anyMatch(m -> m.contains("Paid " + symbol + "5")),
+                                "Expected currency charge feedback in chat, got " + ashChat);
 
                         JsonObject wpClear = new JsonObject();
                         wpClear.addProperty("playerId", ash.getUUID().toString());

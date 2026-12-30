@@ -126,6 +126,17 @@ public final class ProvidenceClient {
                 }
             }
 
+            @Override
+            public void feedback(Payloads.FeedbackPayload payload) {
+                Minecraft mc = Minecraft.getInstance();
+                if (mc.screen instanceof DialogueScreen ds) {
+                    ds.pushNotice(payload.text());
+                } else if (mc.screen != null && mc.player != null) {
+                    // Chat is hidden behind other screens; mirror the line on the action bar.
+                    mc.player.displayClientMessage(Component.literal("✦ " + payload.text()), true);
+                }
+            }
+
         });
         NeoForge.EVENT_BUS.addListener(ProvidenceClient::onClientTick);
         NeoForge.EVENT_BUS.addListener(ProvidenceClient::onLoggingOut);

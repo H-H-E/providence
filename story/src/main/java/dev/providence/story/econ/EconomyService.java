@@ -5,6 +5,7 @@ import dev.providence.story.Config;
 import dev.providence.story.Providence;
 import dev.providence.story.WorldStateData;
 import dev.providence.story.bridge.CapabilityHandler;
+import dev.providence.story.bridge.Feedback;
 import dev.providence.story.bridge.GseClient;
 import dev.providence.story.bridge.ZoneManager;
 import dev.providence.story.compat.cobbledollars.CobbleDollarsHook;
@@ -130,18 +131,25 @@ public final class EconomyService implements CapabilityHandler {
                 long amt = params.has("amount") ? params.get("amount").getAsLong() : 0L;
                 if (amt <= 0L) yield CommandResult.failure("Amount must be positive");
                 boolean ok = deposit(player, amt, reason);
+                if (!ok) yield CommandResult.failure("Deposit failed");
+                long balance = getBalance(player);
+                Feedback.notify(player, "Received " + provider.currencySymbol() + amt
+                        + ". Balance: " + provider.currencySymbol() + balance + ".");
                 JsonObject res = new JsonObject();
-                res.addProperty("balance", getBalance(player));
+                res.addProperty("balance", balance);
                 res.addProperty("provider", provider.providerId());
-                yield ok ? CommandResult.success(res) : CommandResult.failure("Deposit failed");
+                yield CommandResult.success(res);
             }
             case "econ:charge_currency" -> {
                 long amt = params.has("amount") ? params.get("amount").getAsLong() : 0L;
                 if (amt <= 0L) yield CommandResult.failure("Amount must be positive");
                 boolean ok = withdraw(player, amt, reason);
                 if (!ok) yield CommandResult.failure("Insufficient funds");
+                long balance = getBalance(player);
+                Feedback.notify(player, "Paid " + provider.currencySymbol() + amt
+                        + ". Balance: " + provider.currencySymbol() + balance + ".");
                 JsonObject res = new JsonObject();
-                res.addProperty("balance", getBalance(player));
+                res.addProperty("balance", balance);
                 res.addProperty("provider", provider.providerId());
                 yield CommandResult.success(res);
             }

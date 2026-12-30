@@ -281,6 +281,8 @@ public final class Providence {
                 (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onSyncObjectives(payload)));
         reg.playToClient(Payloads.OverhearPayload.TYPE, Payloads.OverhearPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onOverhear(payload)));
+        reg.playToClient(Payloads.FeedbackPayload.TYPE, Payloads.FeedbackPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onFeedback(payload)));
         reg.playToClient(Payloads.OpenShopPayload.TYPE, Payloads.OpenShopPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> ClientBridge.onOpenShop(payload)));
         reg.playToServer(Payloads.DialogueReplyPayload.TYPE, Payloads.DialogueReplyPayload.CODEC,
@@ -613,6 +615,7 @@ public final class Providence {
             void syncObjectives(Payloads.SyncObjectivesPayload payload);
             void overhear(Payloads.OverhearPayload payload);
             void openShop(Payloads.OpenShopPayload payload);
+            void feedback(Payloads.FeedbackPayload payload);
         }
 
         private static volatile Handler handler;
@@ -625,5 +628,6 @@ public final class Providence {
         static void onSyncObjectives(Payloads.SyncObjectivesPayload p) { if (handler != null) handler.syncObjectives(p); }
         static void onOverhear(Payloads.OverhearPayload p) { if (handler != null) handler.overhear(p); }
         static void onOpenShop(Payloads.OpenShopPayload p) { if (handler != null) handler.openShop(p); }
+        static void onFeedback(Payloads.FeedbackPayload p) { if (handler != null) handler.feedback(p); }
     }
 }
