@@ -1,7 +1,13 @@
-import { createHash } from "node:crypto";
+import {
+  hashBytes,
+  PACKWIZ_DIR,
+  PACK_FORMAT,
+  writePackFiles,
+  type PackwizPack,
+} from "./pack.js";
 
 export function sha256Hex(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
+  return hashBytes(text, "sha256");
 }
 
 export interface PackwizScaffoldOptions {
@@ -13,36 +19,30 @@ export interface PackwizScaffoldOptions {
 }
 
 /**
- * Minimal valid empty packwiz pack (author-side mod list only).
- * Phase 4 extends this with the full packwiz toolset; keep hashing shared.
+ * Minimal valid empty packwiz pack (author-side mod list only), using the
+ * canonical pack model so the scaffold stays consistent with readPack/validate.
  */
 export function emptyPackwizScaffold(opts: PackwizScaffoldOptions): Record<string, string> {
-  const index = `hash-format = "sha256"\n`;
-  const indexHash = sha256Hex(index);
-  const name = opts.name.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  const author = (opts.author ?? "Providence Builder").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  const version = opts.version ?? "1.0.0";
-  const minecraft = opts.minecraft ?? "1.21.1";
-  const neoforge = opts.neoforge ?? "21.1.269";
-  const packToml = [
-    `name = "${name}"`,
-    `author = "${author}"`,
-    `version = "${version}"`,
-    `pack-format = "packwiz:1.1.0"`,
-    "",
-    "[index]",
-    `file = "index.toml"`,
-    `hash-format = "sha256"`,
-    `hash = "${indexHash}"`,
-    "",
-    "[versions]",
-    `minecraft = "${minecraft}"`,
-    `neoforge = "${neoforge}"`,
-    "",
-  ].join("\n");
-  return {
-    "packwiz/pack.toml": packToml,
-    "packwiz/index.toml": index,
-    "packwiz/mods/.gitkeep": "",
+  const pack: PackwizPack = {
+    metadata: {
+      name: opts.name,
+      author: opts.author ?? "Providence Builder",
+      version: opts.version ?? "1.0.0",
+      packFormat: PACK_FORMAT,
+      index: { file: "index.toml", hashFormat: "sha256", hash: "" },
+      versions: {
+        minecraft: opts.minecraft ?? "1.21.1",
+        neoforge: opts.neoforge ?? "21.1.269",
+      },
+    },
+    index: { hashFormat: "sha256", files: [] },
+    mods: [],
   };
+  const files = writePackFiles(pack);
+  const out: Record<string, string> = {};
+  for (const [relPath, content] of Object.entries(files)) {
+    out[`${PACKWIZ_DIR}/${relPath}`] = content;
+  }
+  out[`${PACKWIZ_DIR}/mods/.gitkeep`] = "";
+  return out;
 }
