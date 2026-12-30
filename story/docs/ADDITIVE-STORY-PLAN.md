@@ -17,10 +17,17 @@ is re-homed and folded in from Phase 5.
 
 Providence Story becomes an **optional, additive layer** on a server: ambient NPCs and leads
 that players can engage with through conversation, with quests/plot driven by authored GSE
-plot nodes, facts, events and NPCs. It must never become the core interaction surface:
+plot nodes, facts, events and NPCs. Optional applies to Story as a module, not to the player
+experience: ignoring Story is not a neutral choice — the story adds content and interleaves
+with the world, so ignoring it gives a player a worse experience. Story is the foreground;
+the mod and technical infrastructure are background. It must never become the core
+interaction surface:
 
 - No votes, ballots, reserved roles, pairings, sealed phases, quorums, timers or waiting rooms.
-- Ignoring Story changes nothing for a player. Classic Providence (`/pv`, root mod) is untouched.
+- Classic Providence (`/pv`, root mod) is untouched as a system.
+- NPCs are a large surface, but the mod should strive to let the gameplay-altering mods be the
+  main gameplay. Story stays in the foreground without making Minecraft into dialogue-box hell
+  or cookie clicker.
 - Guidance comes from NPCs, the Journal and a one-line HUD — never auto-toasts, teleports,
   forced invites, broadcasts about leads, or grind gates.
 - **Co-op is preferred, not required**: every normal beat is completable solo via an alternate
