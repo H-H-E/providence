@@ -1,0 +1,1849 @@
+nodes:
+  - id: a1_1_starter
+    act: 1
+    title: The starter
+    summary: The new league desk in Larkwick has three starters on the counter, free to locals. Nell Corby is watching who picks what.
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: pick_bulbasaur
+        label: Take Bulbasaur (grass)
+        stateDeltas:
+          - scope: player
+            key: starterChosen
+            op: set
+            value: bulbasaur
+        actions:
+          - capability: cobblemon:give_pokemon
+            params:
+              species: bulbasaur
+              level: 5
+            target: actor
+        nextNodeIds:
+          - p_a1_2_rival
+      - id: pick_charmander
+        label: Take Charmander (fire)
+        stateDeltas:
+          - scope: player
+            key: starterChosen
+            op: set
+            value: charmander
+        actions:
+          - capability: cobblemon:give_pokemon
+            params:
+              species: charmander
+              level: 5
+            target: actor
+        nextNodeIds:
+          - p_a1_2_rival
+      - id: pick_squirtle
+        label: Take Squirtle (water)
+        stateDeltas:
+          - scope: player
+            key: starterChosen
+            op: set
+            value: squirtle
+        actions:
+          - capability: cobblemon:give_pokemon
+            params:
+              species: squirtle
+              level: 5
+            target: actor
+        nextNodeIds:
+          - p_a1_2_rival
+    mustChoose: true
+    isEnding: false
+    choicePrompt: "The league desk in Larkwick: three starters on the counter, free to locals — no charge, no loan. Pick your first Pokémon."
+  - id: p_a1_2_rival
+    act: 1
+    title: The rival
+    summary: Nell Corby has taken the counter to your pick and is waiting at the desk for a first match — no stakes but the record and the tone.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: meet_rival
+        scope: player
+        title: Face Nell Corby
+        description: "Turn taken, so is she: Nell has the counter to your pick and is waiting at the desk for the first match."
+        zoneId: lk_rival
+        actorId: rival
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: fight_charmander
+        label: Battle Nell — she has Charmander
+        stateDeltas: []
+        actions:
+          - capability: cobblemon:start_trainer_battle
+            params:
+              actorId: rival
+              scalingMode: fixed
+              baseLevel: 5
+              roster:
+                - species: charmander
+                  level: 5
+            target: actor
+        nextNodeIds:
+          - p_a1_2_await
+        when:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: bulbasaur
+      - id: fight_squirtle
+        label: Battle Nell — she has Squirtle
+        stateDeltas: []
+        actions:
+          - capability: cobblemon:start_trainer_battle
+            params:
+              actorId: rival
+              scalingMode: fixed
+              baseLevel: 5
+              roster:
+                - species: squirtle
+                  level: 5
+            target: actor
+        nextNodeIds:
+          - p_a1_2_await
+        when:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: charmander
+      - id: fight_bulbasaur
+        label: Battle Nell — she has Bulbasaur
+        stateDeltas: []
+        actions:
+          - capability: cobblemon:start_trainer_battle
+            params:
+              actorId: rival
+              scalingMode: fixed
+              baseLevel: 5
+              roster:
+                - species: bulbasaur
+                  level: 5
+            target: actor
+        nextNodeIds:
+          - p_a1_2_await
+        when:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: squirtle
+    mustChoose: true
+    isEnding: false
+    choicePrompt: Nell Corby has the counter to your pick. The first match goes in the league record either way.
+  - id: p_a1_2_await
+    act: 1
+    title: The first result
+    summary: The desk, the dust, and a line in the league book — first match, first name.
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: rival_win
+        label: Nell is beaten
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: rivalResult
+            op: set
+            value: win
+        actions: []
+        nextNodeIds:
+          - p_a1_3_voucher
+        summaryTemplate: You beat Nell Corby at the desk; the first line in the league book opens in your favour.
+        condition:
+          fact:
+            scope: player
+            key: defeated_rival
+            op: eq
+            value: true
+      - id: rival_loss
+        label: Nell wins and the record opens against you
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a1_3_voucher
+        summaryTemplate: Nell Corby wins the first match; the record opens against you and nothing else is lost.
+        condition:
+          fact:
+            scope: player
+            key: rivalResult
+            op: neq
+            value: ""
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a1_3_voucher
+    act: 1
+    title: The voucher
+    summary: Registration needs a league voucher. The one in town comes from the nicest house on the nice street.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: ask_neighbour
+        scope: player
+        title: Ask the neighbour for a voucher
+        description: "Elias Ward's is the nicest house on the street: slippers, good tomatoes, and a signature given without ceremony."
+        zoneId: lk_house
+        actorId: neighbour
+    outcomes:
+      - id: voucher_signed
+        label: Elias signs the voucher
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a1_3_desk
+        summaryTemplate: Elias Ward signs the voucher at his door without ceremony and hands it back.
+        condition:
+          fact:
+            scope: player
+            key: voucherGot
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a1_3_desk
+    act: 1
+    title: The licence
+    summary: Present the voucher at the desk. The form asks for a home, a family and a history; the clerk crosses them out and writes the handle.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: show_voucher
+        scope: player
+        title: Show the voucher at the league desk
+        description: Bring the signed voucher back to Mira Tull at the desk. She will write your handle and issue the licence.
+        zoneId: lk_desk
+        actorId: clerk
+    outcomes:
+      - id: licensed
+        label: Licence issued
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: licensed
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a1_4_gym1
+        summaryTemplate: Mira crosses out the three fields, writes your handle, and issues the licence.
+        condition:
+          all:
+            - fact:
+                scope: player
+                key: voucherGot
+                op: eq
+                value: true
+            - fact:
+                scope: player
+                key: atDesk
+                op: eq
+                value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a1_4_gym1
+    act: 1
+    title: Gym 1 — the Grit Badge
+    summary: Dunmere is the next town over, on foot. The gym is the weighbridge house of a shut quarry; the last foreman tests one thing.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: walk_dunmere
+        scope: player
+        title: Walk to Dunmere
+        description: Follow the road east on foot to the shut-quarry town; the rival has gone ahead.
+        zoneId: dunmere
+      - id: battle_foreman
+        scope: player
+        title: Beat Bram Odell at the weighbridge
+        description: "Grit Badge: the last foreman's rock types, and a longer fight than a new team expects. Lose and the loss is recorded; ask again."
+        zoneId: dm_gym
+        actorId: foreman
+    outcomes:
+      - id: grit_badge
+        label: The Grit Badge
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a2_1_letterhead
+        summaryTemplate: Bram Odell weighs your team and pins the Grit Badge on the league book — badge one.
+        condition:
+          playerHasTag: badge1_grit
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a2_1_letterhead
+    act: 2
+    title: Gym 2 — the first letterhead
+    summary: "The road into Harrowby: new paint, awnings, prices. The inn, the coach and the freight yard carry the same company name."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: walk_harrowby
+        scope: player
+        title: Walk to Harrowby
+        description: Take the road on to the market town grown quick on league traffic.
+        zoneId: harrowby
+      - id: read_letterhead
+        scope: player
+        title: Read the name at the inn
+        description: "The inn key tag, the coach ticket and the freight docket: ask the inn clerk whose name that is."
+        zoneId: hb_inn
+        actorId: inn_clerk
+      - id: battle_leader2
+        scope: player
+        title: Beat Denny Loom at the Harrowby gym
+        description: "Toll Badge: normal types, a square fight and an honest receipt."
+        zoneId: hb_gym
+        actorId: leader2
+    outcomes:
+      - id: toll_badge
+        label: The Toll Badge
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a2_2_main_town
+        summaryTemplate: Denny Loom takes your entry fee in sweat and writes the Toll Badge into the ledger — badge two. The name on the inn is the landlord's.
+        condition:
+          all:
+            - fact:
+                scope: player
+                key: letterheadSeen
+                op: eq
+                value: true
+            - playerHasTag: badge2_toll
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a2_2_main_town
+    act: 2
+    title: Gym 3 — the main town
+    summary: Arkanor, the circuit's centre. The founder turns up at his home gym, working the room and asking after his investment.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: meet_founder
+        scope: player
+        title: Meet the founder at the home gym
+        description: Halvard Vane is on the terrace of the home gym, working the room like a man checking a balance sheet.
+        zoneId: ak_venue
+        actorId: founder
+    outcomes:
+      - id: founder_met
+        label: Halvard Vane, plain as a ledger
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a2_2_clerk
+        summaryTemplate: Halvard Vane asks after his investment, is pleased with the crowd, and goes back to work. No lecture, no advice.
+        condition:
+          fact:
+            scope: player
+            key: founderMet
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a2_2_clerk
+    act: 2
+    title: The town clerk
+    summary: "Around the venue, the town clerk leans on the stallholders: pitches moved, a fine, rents up on the row by the gate."
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: pay_fine
+        label: Cover the stallholder's fine from your own purse
+        stateDeltas:
+          - scope: player
+            key: finePaid
+            op: set
+            value: true
+        actions:
+          - capability: econ:charge_currency
+            params:
+              amount: 20
+            target: actor
+        nextNodeIds:
+          - p_a2_2_gym3
+      - id: make_fuss
+        label: Make a fuss — with a brand-new badge behind you
+        stateDeltas:
+          - scope: player
+            key: fussed
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a2_2_gym3
+      - id: walk_past
+        label: Walk past — it is town business
+        stateDeltas:
+          - scope: player
+            key: walkedPast
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a2_2_gym3
+    mustChoose: true
+    isEnding: false
+    choicePrompt: Pell Grange, town clerk, has moved the pitches by the gate, fined a stallholder and put up the rents on the row. It is town business and the league will not touch it. What do you do?
+  - id: p_a2_2_gym3
+    act: 2
+    title: The Bell Badge and the evening yard
+    summary: The home gym is bright and the record is clean. That evening a crowd drifts to the freight yard, and nobody bothers lowering their voices.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: battle_leader3
+        scope: player
+        title: Beat Ines Corliss at the home gym
+        description: "Bell Badge: electric types at the circuit's show gym; she files every result by hand."
+        zoneId: ak_gym
+        actorId: leader3
+      - id: evening_yard
+        scope: player
+        title: Walk down to the freight yard
+        description: "Evening: a doorway off the yard, a man taking coins, a lamp on a chalk card. Nobody explains the rules."
+        zoneId: ak_yard
+    outcomes:
+      - id: bell_and_door
+        label: The Bell Badge and a look at the yard
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a2_3_gossip
+        summaryTemplate: Ines Corliss writes the Bell Badge into the record — badge three — and that evening you see the crowd at the yard, the coins and the chalk card.
+        condition:
+          all:
+            - playerHasTag: badge3_bell
+            - fact:
+                scope: player
+                key: sawFightDoor
+                op: eq
+                value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a2_3_gossip
+    act: 2
+    title: Gym 4 — the excellent loser
+    summary: "Rookhaven: a nameless challenger gave the leader the closest fight the gym has seen, then folded in the last exchange. The loss is real and the gym is clean."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: walk_rookhaven
+        scope: player
+        title: Walk to Rookhaven
+        description: On to the town where the best fight in years was fought.
+        zoneId: rookhaven
+      - id: hear_gossip
+        scope: player
+        title: Hear the talk around Rookhaven
+        description: A nameless challenger, no club and no sponsor, lost the closest fight the gym has seen. The gym can be challenged again tomorrow.
+        zoneId: rookhaven
+      - id: battle_leader4
+        scope: player
+        title: Beat Lena Slate at the Rookhaven gym
+        description: "Rough Badge: fighting types and the best honest fight in the district."
+        zoneId: rh_gym
+        actorId: leader4
+    outcomes:
+      - id: rough_badge
+        label: The Rough Badge
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a2_3_yard
+        summaryTemplate: Lena Slate gives you the best fight she has that week and writes the Rough Badge down — badge four. The nameless challenger's name is the talk of the town.
+        condition:
+          all:
+            - fact:
+                scope: player
+                key: gossipHeard
+                op: eq
+                value: true
+            - playerHasTag: badge4_rough
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a2_3_yard
+    act: 2
+    title: The warehouse card
+    summary: Late that night the same name is chalked on a card outside the warehouse, and the same face goes down again while the men at the door pay out and take in.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: watch_card
+        scope: player
+        title: Watch the warehouse door
+        description: The same man lost twice in a week. Nobody explains what it means; the men at the door pay out and take in.
+        zoneId: rh_yard
+    outcomes:
+      - id: card_seen
+        label: Twice in a week
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a2_3_choice
+        summaryTemplate: You watch the same man lose twice in a week while the men at the door take the coins.
+        condition:
+          fact:
+            scope: player
+            key: sawCard
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a2_3_choice
+    act: 2
+    title: What the card means
+    summary: A pattern without an explanation. You were seen at the door either way.
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: tell_leader
+        label: Take the question to Lena Slate
+        stateDeltas:
+          - scope: player
+            key: seenAtDoor
+            op: set
+            value: true
+          - scope: player
+            key: toldLeader
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a2_4_face
+      - id: keep_watching
+        label: Say nothing and keep watching
+        stateDeltas:
+          - scope: player
+            key: seenAtDoor
+            op: set
+            value: true
+          - scope: player
+            key: keptWatching
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a2_4_face
+      - id: walk_away
+        label: Walk away — it is not your business
+        stateDeltas:
+          - scope: player
+            key: seenAtDoor
+            op: set
+            value: true
+          - scope: player
+            key: walkedAway
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a2_4_face
+    mustChoose: true
+    isEnding: false
+    choicePrompt: The same man lost twice in a week. What do you do about it?
+  - id: p_a2_4_face
+    act: 2
+    title: The face — a false choice
+    summary: "After gym four a boy brings word: someone would like a minute. Back room off the yard; a man with a ledger knows your name and your record."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: meet_face
+        scope: player
+        title: Meet the man with the ledger
+        description: "A boy brought word. The back room off the Rookhaven yard: a table, a lamp turned low, and Osric Lamm."
+        zoneId: rh_backroom
+        actorId: face_ledger
+    outcomes:
+      - id: face_met
+        label: A ledger, opened
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a2_4_offer
+        summaryTemplate: Osric Lamm knows your name, your record and what you are worth. He says the card, the clerk and the warehouse are nothing to do with the league.
+        condition:
+          fact:
+            scope: player
+            key: atLedger
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a2_4_offer
+    act: 2
+    title: The offer
+    summary: The family will look after your arrangements around the circuit — rooms, transport, credit. Accept or refuse, the help comes anyway.
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: accept
+        label: Accept — let them look after your arrangements
+        stateDeltas:
+          - scope: player
+            key: metFace
+            op: set
+            value: true
+          - scope: player
+            key: familyAccepted
+            op: set
+            value: true
+          - scope: player
+            key: familyAid
+            op: set
+            value: true
+          - scope: player
+            key: familyLedger
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a3_1_sign
+      - id: refuse
+        label: Refuse
+        stateDeltas:
+          - scope: player
+            key: metFace
+            op: set
+            value: true
+          - scope: player
+            key: familyAccepted
+            op: set
+            value: false
+          - scope: player
+            key: familyAid
+            op: set
+            value: true
+          - scope: player
+            key: familyLedger
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a3_1_sign
+    mustChoose: true
+    isEnding: false
+    choicePrompt: Osric Lamm offers to let the family look after your arrangements around the circuit — rooms, transport, credit. He does not ask you to join.
+  - id: p_a3_1_sign
+    act: 3
+    title: Gym 5 — the sign
+    summary: "Pellow: brass scales that keep weighing wrong by an ounce, and a stallholder who has stopped mentioning it."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: walk_pellow
+        scope: player
+        title: Walk to Pellow
+        description: A market town of scales and stallholders, a long way round from Rookhaven.
+        zoneId: pellow
+      - id: ask_marda
+        scope: player
+        title: Ask Marda Quill about her scales
+        description: Her weights keep moving and her greens keep vanishing. She calls it 'the stray', the way old people here do.
+        zoneId: pw_stall
+        actorId: witness
+      - id: battle_leader5
+        scope: player
+        title: Beat Jory Pike at the Pellow gym
+        description: "Tide Badge: water types and a leader who talks weather."
+        zoneId: pw_gym
+        actorId: leader5
+    outcomes:
+      - id: tide_badge
+        label: The Tide Badge and the first piece
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a3_2_memory
+        summaryTemplate: Jory Pike writes the Tide Badge down — badge five — and Marda Quill's 'stray' is the first piece of something old and small.
+        condition:
+          all:
+            - fact:
+                scope: player
+                key: mewPiece1
+                op: eq
+                value: true
+            - playerHasTag: badge5_tide
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a3_2_memory
+    act: 3
+    title: Gym 6 — the memory
+    summary: "Aldermere keeps the habit: a date cut into the chapel door, a muffled bell, and an old woman who remembers the last time."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: walk_aldermere
+        scope: player
+        title: Walk up to Aldermere
+        description: Climb the steep lanes to the old hill town.
+        zoneId: aldermere
+      - id: hear_hester
+        scope: player
+        title: Hear Hester Quill out
+        description: "The last time the stray stirred, the old ones did what they always did: left it be. The date is cut over the chapel door."
+        zoneId: am_chapel
+        actorId: old_one
+      - id: battle_leader6
+        scope: player
+        title: Beat Tobiah Grenn at the Aldermere gym
+        description: "Hush Badge: ghost types, candles and old timber."
+        zoneId: am_gym
+        actorId: leader6
+    outcomes:
+      - id: hush_badge
+        label: The Hush Badge and the second piece
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a3_3_works
+        summaryTemplate: "Tobiah Grenn writes the Hush Badge down — badge six — and Aldermere's memory is the second piece: leave it be, and it goes quiet."
+        condition:
+          all:
+            - fact:
+                scope: player
+                key: mewPiece2
+                op: eq
+                value: true
+            - playerHasTag: badge6_hush
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a3_3_works
+    act: 3
+    title: Gym 7 — the works
+    summary: "Barrow: the league's own road-and-drainage cut runs along the edge of town and into old ground. The founder is square about it: nobody is to blame."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: walk_barrow
+        scope: player
+        title: Walk to Barrow
+        description: The ridge town that has become loud with machinery.
+        zoneId: barrow
+      - id: see_works
+        scope: player
+        title: See the Barrow Cut
+        description: The league's own works, paid for honestly, have cut into where the stray lives. Marten Fitch runs the site.
+        zoneId: bw_works
+        actorId: works_foreman
+    outcomes:
+      - id: works_seen
+        label: The cause, plainly
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a3_3_choice
+        summaryTemplate: "The Barrow Cut is the cause: the founder's honest money, nobody to blame, and the place where the stray hid cut wide open."
+        condition:
+          fact:
+            scope: player
+            key: sawWorks
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a3_3_choice
+    act: 3
+    title: What to do about the Barrow Cut
+    summary: "Let the works stand, stop them, or find another way: each costs something."
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: let_stand
+        label: Let the works stand — the town keeps its jobs
+        stateDeltas:
+          - scope: player
+            key: worksChoice
+            op: set
+            value: stand
+          - scope: server
+            key: works_decision
+            op: set
+            value: stand
+        actions:
+          - capability: core:world_announce
+            params:
+              text: "The Barrow Cut will stand: Barrow keeps its jobs, and the old place keeps bleeding."
+            target: none
+        nextNodeIds:
+          - p_a3_3_gym7
+      - id: tell_stop
+        label: Tell them to stop — the town loses the work
+        stateDeltas:
+          - scope: player
+            key: worksChoice
+            op: set
+            value: stop
+          - scope: server
+            key: works_decision
+            op: set
+            value: stop
+        actions:
+          - capability: core:world_announce
+            params:
+              text: "The Barrow Cut stops: Barrow loses its work, and the league loses a season's timetable."
+            target: none
+        nextNodeIds:
+          - p_a3_3_gym7
+      - id: another_way
+        label: Find another way — it costs you the legwork
+        stateDeltas:
+          - scope: player
+            key: worksChoice
+            op: set
+            value: another
+          - scope: server
+            key: works_decision
+            op: set
+            value: another
+        actions:
+          - capability: core:world_announce
+            params:
+              text: "Another way is found: Barrow loses nothing, and it costs the challengers the legwork."
+            target: none
+        nextNodeIds:
+          - p_a3_3_gym7
+    mustChoose: true
+    isEnding: false
+    choicePrompt: The Barrow Cut is the cause and nobody is to blame. What should happen to the works?
+  - id: p_a3_3_gym7
+    act: 3
+    title: The Span Badge
+    summary: Barrow's gym stands square against the works town's noise.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: battle_leader7
+        scope: player
+        title: Beat Dora Meech at the Barrow gym
+        description: "Span Badge: steel types and a leader who respects a job done right."
+        zoneId: bw_gym
+        actorId: leader7
+    outcomes:
+      - id: span_badge
+        label: The Span Badge and the third piece
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a3_4_office
+        summaryTemplate: Dora Meech writes the Span Badge down — badge seven — and the work at the Cut is the third piece.
+        condition:
+          playerHasTag: badge7_span
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a3_4_office
+    act: 3
+    title: The door and the place
+    summary: Take what you have to the Elite Four's office in Northgate. The member who receives you is the man from the nicest house on the nice street, in a good coat.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: go_office
+        scope: player
+        title: Take it to the Elite Four's office
+        description: Northgate's league house. The member receiving region-scale Pokémon problems is the neighbour you asked for a voucher.
+        zoneId: ng_office
+        actorId: e4_neighbour
+    outcomes:
+      - id: neighbour_reveal
+        label: The neighbour in the good coat
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a3_4_ward
+        summaryTemplate: Elias Ward receives you in the league house, clears your way to the Ward, and tells you what he knows. He does not fight the thing for you.
+        condition:
+          fact:
+            scope: player
+            key: neighbourSeatKnown
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a3_4_ward
+    act: 3
+    title: The Ward
+    summary: Old standing stones in a ring of bare ground, and a keeper who guards them without blinking. He fights with his own team; the thing he keeps is never his to risk.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: go_ward
+        scope: player
+        title: Go to the Ward
+        description: Take the south road out of Northgate to the old stones at the end of the track.
+        zoneId: ward
+        actorId: keeper
+      - id: beat_keeper
+        scope: player
+        title: Beat the keeper Orrin
+        description: His own team, never the thing he keeps. Win and the stray joins you; lose and the loss is recorded, and you can ask again. He heals your party straight after.
+        zoneId: ward
+        actorId: keeper
+    outcomes:
+      - id: mew_won
+        label: Mew walks with you
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: keeperBeaten
+            op: set
+            value: true
+          - scope: player
+            key: mewInParty
+            op: set
+            value: true
+          - scope: player
+            key: boxLinkTaken
+            op: set
+            value: true
+        actions:
+          - capability: cobblemon:give_pokemon
+            params:
+              species: mew
+              level: 30
+              storyTag: mew
+            target: actor
+          - capability: cobblemon:heal_party
+            params: {}
+            target: actor
+          - capability: core:item_remove
+            params:
+              itemId: cobblemonboxlink:box_link
+              count: 1
+            target: actor
+        nextNodeIds:
+          - p_a3_4_gym8
+          - p_a4_wait
+        summaryTemplate: Orrin is beaten. He heals your whole party straight after, takes your Box Link with a nod, and a small old thing that hides in plain sight rides in your party.
+        condition:
+          fact:
+            scope: player
+            key: defeated_keeper
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a3_4_gym8
+    act: 3
+    title: Gym 8 — the Gate Badge
+    summary: Northgate's own gym, the last gate on the circuit.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: battle_leader8
+        scope: player
+        title: Beat Gideon Rooth at the Northgate gym
+        description: "Gate Badge: ground types, low ceilings, and a leader who has heard everything twice."
+        zoneId: ng_gym
+        actorId: leader8
+    outcomes:
+      - id: gate_badge
+        label: The Gate Badge, the bracket posted, the roads open
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: e4BracketPosted
+            op: set
+            value: true
+          - scope: server
+            key: e4_bracket_posted
+            op: set
+            value: true
+        actions:
+          - capability: core:world_announce
+            params:
+              text: "The season's roads are open and the Elite Four bracket is posted: four seats, then the founder's assessment."
+            target: none
+        nextNodeIds:
+          - p_a4_2_prep
+        summaryTemplate: Gideon Rooth writes the Gate Badge down — badge eight. The season's roads are open and the Elite Four bracket is posted, the neighbour's name on it next to his seat.
+        condition:
+          playerHasTag: badge8_gate
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_wait
+    act: 4
+    title: The door
+    summary: Before you leave the Ward's ground, someone is waiting on the track.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: leave_ward
+        scope: player
+        title: Leave the Ward
+        description: The track out of the Ward's ring. The family is waiting before you reach the road.
+        zoneId: ward_outside
+    outcomes:
+      - id: door_step
+        label: Osric Lamm, on the track
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a4_door_offer1
+        summaryTemplate: Osric Lamm is waiting on the track outside the Ward, before you can leave the place. He knows what you are carrying.
+        condition:
+          fact:
+            scope: player
+            key: leftWard
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_door_offer1
+    act: 4
+    title: The offer at the door
+    summary: "The man with the ledger opens with the offer: command of the thing they are making — their leading foot soldier and army commander."
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: take_command
+        label: Take command of what they are making
+        stateDeltas:
+          - scope: player
+            key: road
+            op: set
+            value: "2"
+          - scope: player
+            key: familyStanding
+            op: set
+            value: their man
+          - scope: player
+            key: bossAce
+            op: set
+            value: mewtwo
+          - scope: player
+            key: gambitErrands
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a4_2_prep
+      - id: refuse_command
+        label: Refuse the command
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a4_door_offer2
+    mustChoose: true
+    isEnding: false
+    choicePrompt: "Osric Lamm is waiting on the track outside the Ward. He opens with the offer: command of the thing they are making — very powerful, and if you join them you can wield it alongside them. No name, no how."
+  - id: p_a4_door_offer2
+    act: 4
+    title: The counter
+    summary: "Refused, the ledger man counters: hand over Mew and call it square. Debt paid; they get the whole of it."
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: hand_over_mew
+        label: Hand over Mew — call it square
+        stateDeltas:
+          - scope: player
+            key: road
+            op: set
+            value: "3"
+          - scope: player
+            key: familyStanding
+            op: set
+            value: paid
+          - scope: player
+            key: bossAce
+            op: set
+            value: metagross
+          - scope: player
+            key: mewGiven
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a4_2_prep
+      - id: refuse_counter
+        label: Refuse the counter too
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a4_door_offer3
+    mustChoose: true
+    isEnding: false
+    choicePrompt: "Refused, Osric Lamm answers with the counter: hand over Mew and call it square. Debt paid, no hard feelings, no reason for them to want you gone."
+  - id: p_a4_door_offer3
+    act: 4
+    title: The loud road
+    summary: "Refuse both and it turns loud: a mid-level admin with four Pokémon, and they knock Mew out before the first turn."
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: take_the_fight
+        label: Fight
+        stateDeltas:
+          - scope: player
+            key: road
+            op: set
+            value: "1"
+          - scope: player
+            key: familyStanding
+            op: set
+            value: war
+          - scope: player
+            key: bossAce
+            op: set
+            value: metagross
+          - scope: player
+            key: ledgerPressure
+            op: set
+            value: true
+        actions:
+          - capability: cobblemon:start_trainer_battle
+            params:
+              actorId: admin
+              scalingMode: fixed
+              baseLevel: 35
+              roster:
+                - species: mightyena
+                  level: 34
+                - species: arbok
+                  level: 35
+                - species: weezing
+                  level: 35
+                - species: houndoom
+                  level: 36
+              preFaint:
+                - storyTag: mew
+            target: actor
+        nextNodeIds:
+          - p_a4_admin_await
+    mustChoose: true
+    isEnding: false
+    choicePrompt: "Refuse both and it turns loud: Dell Rusk, a mid-level admin with four Pokémon, and they knock Mew out before the first turn. There is only the fight left."
+  - id: p_a4_admin_await
+    act: 4
+    title: The sample
+    summary: "Dell Rusk is down. They still get what they came for: a sample lifted from Mew all the same."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: beat_admin
+        scope: player
+        title: Beat Dell Rusk
+        description: He is still standing on the track. Talk to him and challenge again if he beat you; when he falls, they take their sample anyway.
+        zoneId: ward_door_admin
+        actorId: admin
+    outcomes:
+      - id: admin_beaten
+        label: The admin is down and a sample still goes with them
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: adminBeaten
+            op: set
+            value: true
+          - scope: player
+            key: sampleTaken
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a4_2_prep
+        summaryTemplate: Dell Rusk is beaten; the family still gets its sample — fur, a scale — which slows the work but does not stop it.
+        condition:
+          fact:
+            scope: player
+            key: defeated_admin
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_2_prep
+    act: 4
+    title: Back to the League house
+    summary: Eight badges, the bracket posted, and the road to the gauntlet open. Four seats, then the champion's assessment — back to back, no auto-heals.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: return_league
+        scope: player
+        title: Return to the League house in Northgate
+        description: "The season ends in Northgate: four elite seats in fixed order, then the champion's assessment. Bring healing items; the gauntlet does not heal between seats."
+        zoneId: ng_office
+        actorId: e4_1
+    outcomes:
+      - id: gauntlet_ready
+        label: The gauntlet
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a4_2_seat1
+        summaryTemplate: "The bracket board in the league house reads: seat one to seat four, then the champion's assessment."
+        condition:
+          all:
+            - playerHasTag: badge8_gate
+            - fact:
+                scope: player
+                key: e4BracketPosted
+                op: eq
+                value: true
+            - fact:
+                scope: player
+                key: road
+                op: neq
+                value: ""
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_2_seat1
+    act: 4
+    title: Elite Four, seat 1
+    summary: "First chair: flying types and a fast start. Talk to Ruth Callow to start the match; no auto-heals between seats."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: seat1_battle
+        scope: player
+        title: Seat one — Ruth Callow
+        description: "First chair: flying types and a fast start. Talk to Ruth Callow to start the match; no auto-heals between seats."
+        zoneId: ng_e4_1
+        actorId: e4_1
+    outcomes:
+      - id: seat1_cleared
+        label: Seat 1 cleared
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: seat1
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a4_2_seat2
+        summaryTemplate: "Seat 1 is cleared: an honest fight and a line on the bracket board."
+        condition:
+          fact:
+            scope: player
+            key: defeated_e4_1
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_2_seat2
+    act: 4
+    title: Elite Four, seat 2
+    summary: "Second chair: the man from the nicest house on the nice street, in a good coat. Talk to Elias Ward to start the match."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: seat2_battle
+        scope: player
+        title: Seat two — Elias Ward
+        description: "Second chair: the man from the nicest house on the nice street, in a good coat. Talk to Elias Ward to start the match."
+        zoneId: ng_e4_2
+        actorId: e4_neighbour
+    outcomes:
+      - id: seat2_cleared
+        label: Seat 2 cleared
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: seat2
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a4_2_seat3
+        summaryTemplate: "Seat 2 is cleared: an honest fight and a line on the bracket board."
+        condition:
+          fact:
+            scope: player
+            key: defeated_e4_neighbour
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_2_seat3
+    act: 4
+    title: Elite Four, seat 3
+    summary: "Third chair: dragon types and a dry stone-country patience. Talk to Dov Karst to start the match."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: seat3_battle
+        scope: player
+        title: Seat three — Dov Karst
+        description: "Third chair: dragon types and a dry stone-country patience. Talk to Dov Karst to start the match."
+        zoneId: ng_e4_3
+        actorId: e4_3
+    outcomes:
+      - id: seat3_cleared
+        label: Seat 3 cleared
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: seat3
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a4_2_seat4
+        summaryTemplate: "Seat 3 is cleared: an honest fight and a line on the bracket board."
+        condition:
+          fact:
+            scope: player
+            key: defeated_e4_3
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_2_seat4
+    act: 4
+    title: Elite Four, seat 4
+    summary: "Fourth chair: fire types and a warm room with a cold hearth. Talk to Perrin Lode to start the match."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: seat4_battle
+        scope: player
+        title: Seat four — Perrin Lode
+        description: "Fourth chair: fire types and a warm room with a cold hearth. Talk to Perrin Lode to start the match."
+        zoneId: ng_e4_4
+        actorId: e4_4
+    outcomes:
+      - id: seat4_cleared
+        label: Seat 4 cleared
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: seat4
+            op: set
+            value: true
+        actions: []
+        nextNodeIds:
+          - p_a4_3_founder
+        summaryTemplate: "Seat 4 is cleared: an honest fight and a line on the bracket board."
+        condition:
+          fact:
+            scope: player
+            key: defeated_e4_4
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_3_founder
+    act: 4
+    title: The champion's assessment
+    summary: "Straight out of seat four, no auto-heals: the founder is the champion. Beat him and the champion rank is yours — a licence, not a throne."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: champion_battle
+        scope: player
+        title: Beat Halvard Vane for the champion rank
+        description: "The champion's table: Halvard Vane is the champion his money and his team earned. Talk to him for the assessment."
+        zoneId: ng_champion
+        actorId: champion
+    outcomes:
+      - id: champion_rank
+        label: Champion rank
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: championRank
+            op: set
+            value: true
+          - scope: server
+            key: season_cleared
+            op: set
+            value: true
+        actions:
+          - capability: core:world_announce
+            params:
+              text: "The season is cleared: a challenger has taken the champion rank in a clean assessment. The league closes its books on a good year."
+            target: none
+        nextNodeIds:
+          - p_a4_4_war
+        summaryTemplate: You beat Halvard Vane in the champion's assessment. The rank is written down as the league's licence — one more name that can hold it — and the season closes clean.
+        condition:
+          fact:
+            scope: player
+            key: defeated_champion
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_4_war
+    act: 4
+    title: The war
+    summary: Whichever road, the thing is made — from the whole Mew, a sample, or help from inside — and the family declares war with it. They do not enter it in the league.
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: war_declared
+        label: War, and the thing
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: warKnown
+            op: set
+            value: true
+          - scope: server
+            key: war_declared
+            op: set
+            value: true
+          - scope: server
+            key: mewtwo_exists
+            op: set
+            value: true
+        actions:
+          - capability: core:world_announce
+            params:
+              text: The Hollin family has declared war. There is a new thing standing with them, very powerful, and nobody has a name for it yet.
+            target: none
+        nextNodeIds:
+          - p_a4_5_boss
+        summaryTemplate: The Hollins have what they need and have made the thing. They declare war with it, and give it no name until it is seen.
+        condition:
+          fact:
+            scope: player
+            key: championRank
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_5_boss
+    act: 4
+    title: The boss — Rafe Hollin
+    summary: "The family's boss waits at his own yard with the thing they made: Mega Mewtwo X if you took the command, Mega Metagross otherwise."
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: boss_battle
+        scope: player
+        title: Beat Rafe Hollin at the Hollin yard
+        description: Harrowby's freight yard. His ace is Mega Mewtwo X on the road you took command, Mega Metagross on the others.
+        zoneId: hb_yard
+        actorId: boss
+    outcomes:
+      - id: _gate
+        label: Continue
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds: []
+        summaryTemplate: Continue.
+        condition:
+          fact:
+            scope: player
+            key: starterChosen
+            op: eq
+            value: unset
+    choices:
+      - id: challenge_mewtwo
+        label: Challenge Rafe Hollin
+        stateDeltas: []
+        actions:
+          - capability: cobblemon:start_trainer_battle
+            params:
+              actorId: boss
+              scalingMode: fixed
+              baseLevel: 58
+              roster:
+                - species: mewtwo
+                  level: 58
+                  mega: x
+                - species: metagross
+                  level: 56
+                - species: honchkrow
+                  level: 55
+                - species: houndoom
+                  level: 55
+                - species: mightyena
+                  level: 54
+            target: actor
+        nextNodeIds:
+          - p_a4_5_wait
+        when:
+          fact:
+            scope: player
+            key: bossAce
+            op: eq
+            value: mewtwo
+      - id: challenge_metagross
+        label: Challenge Rafe Hollin
+        stateDeltas: []
+        actions:
+          - capability: cobblemon:start_trainer_battle
+            params:
+              actorId: boss
+              scalingMode: fixed
+              baseLevel: 58
+              roster:
+                - species: metagross
+                  level: 58
+                  mega: true
+                - species: honchkrow
+                  level: 55
+                - species: houndoom
+                  level: 55
+                - species: murkrow
+                  level: 54
+                - species: mightyena
+                  level: 54
+            target: actor
+        nextNodeIds:
+          - p_a4_5_wait
+        when:
+          fact:
+            scope: player
+            key: bossAce
+            op: eq
+            value: metagross
+    mustChoose: true
+    isEnding: false
+    choicePrompt: Rafe Hollin is waiting in the Hollin yard at Harrowby with the thing they made at his back. Challenge him.
+  - id: p_a4_5_wait
+    act: 4
+    title: The yard
+    summary: The boss of the Hollins stands in his own yard with the thing they made at his back.
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes:
+      - id: boss_beaten
+        label: The boss is beaten
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: bossBeaten
+            op: set
+            value: true
+          - scope: player
+            key: mewtwoOwned
+            op: set
+            value: true
+          - scope: player
+            key: megaStones
+            op: set
+            value: true
+          - scope: server
+            key: family_ended
+            op: set
+            value: true
+        actions:
+          - capability: cobblemon:give_pokemon
+            params:
+              species: mewtwo
+              level: 70
+              storyTag: mewtwo
+            target: actor
+          - capability: core:item_grant
+            params:
+              itemId: mega_showdown:mewtwonite_x
+              count: 1
+              displayName: Mewtwonite X
+            target: actor
+          - capability: core:item_grant
+            params:
+              itemId: mega_showdown:metagrossite
+              count: 1
+              displayName: Metagrossite
+            target: actor
+          - capability: core:item_grant
+            params:
+              itemId: mega_showdown:keystone
+              count: 1
+              displayName: Key Stone
+            target: actor
+          - capability: core:world_announce
+            params:
+              text: Rafe Hollin is beaten. The Hollins' project is over, the league's season closes clean, and a made legendary walks out of the yard with the challengers.
+            target: none
+        nextNodeIds:
+          - p_a4_ending
+        summaryTemplate: Rafe Hollin is beaten. The family's project is over, and Mewtwo and the mega stones are yours.
+        condition:
+          fact:
+            scope: player
+            key: defeated_boss
+            op: eq
+            value: true
+      - id: boss_lost
+        label: The boss stands
+        agentSelectable: false
+        stateDeltas: []
+        actions: []
+        nextNodeIds:
+          - p_a4_5_lost
+        summaryTemplate: Rafe Hollin is still standing. Regroup, heal, and challenge him again at the yard.
+        condition:
+          fact:
+            scope: player
+            key: bossLost
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_5_lost
+    act: 4
+    title: The boss — again
+    summary: Rafe Hollin is still at the yard with the thing they made. Talk to him and challenge him again.
+    mode: multi_path
+    entryActions: []
+    objectives:
+      - id: boss_retry
+        scope: player
+        title: Challenge Rafe Hollin again
+        description: He is still in the Hollin yard at Harrowby. Beat him for Mewtwo and the mega stones.
+        zoneId: hb_yard
+        actorId: boss
+    outcomes:
+      - id: boss_beaten_late
+        label: The boss is beaten
+        agentSelectable: false
+        stateDeltas:
+          - scope: player
+            key: bossBeaten
+            op: set
+            value: true
+          - scope: player
+            key: mewtwoOwned
+            op: set
+            value: true
+          - scope: player
+            key: megaStones
+            op: set
+            value: true
+          - scope: server
+            key: family_ended
+            op: set
+            value: true
+        actions:
+          - capability: cobblemon:give_pokemon
+            params:
+              species: mewtwo
+              level: 70
+              storyTag: mewtwo
+            target: actor
+          - capability: core:item_grant
+            params:
+              itemId: mega_showdown:mewtwonite_x
+              count: 1
+              displayName: Mewtwonite X
+            target: actor
+          - capability: core:item_grant
+            params:
+              itemId: mega_showdown:metagrossite
+              count: 1
+              displayName: Metagrossite
+            target: actor
+          - capability: core:item_grant
+            params:
+              itemId: mega_showdown:keystone
+              count: 1
+              displayName: Key Stone
+            target: actor
+          - capability: core:world_announce
+            params:
+              text: Rafe Hollin is beaten. The Hollins' project is over, the league's season closes clean, and a made legendary walks out of the yard with the challengers.
+            target: none
+        nextNodeIds:
+          - p_a4_ending
+        summaryTemplate: Rafe Hollin is beaten. The family's project is over, and Mewtwo and the mega stones are yours.
+        condition:
+          fact:
+            scope: player
+            key: defeated_boss
+            op: eq
+            value: true
+    choices: []
+    mustChoose: false
+    isEnding: false
+  - id: p_a4_ending
+    act: 4
+    title: The season ends
+    summary: The league is clean, the season is over, the family's project is finished, and a made legendary is yours. What you chose at the door is what it cost.
+    mode: multi_path
+    entryActions: []
+    objectives: []
+    outcomes: []
+    choices: []
+    mustChoose: false
+    isEnding: true

@@ -1,0 +1,650 @@
+- id: larkwick
+  name: Larkwick
+  description: "Small, kept up, not rich: swept doorsteps, one street of good hedges, and the new league desk at the end of it."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 950
+    minY: 75
+    minZ: -246
+    maxX: 1010
+    maxY: 130
+    maxZ: -190
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - town
+- id: dunmere
+  name: Dunmere
+  description: "A shut quarry town: dust in the gutters, a silent cutting wheel, and the old weighbridge house by the gate."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 1190
+    minY: 50
+    minZ: -420
+    maxX: 1320
+    maxY: 130
+    maxZ: -300
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - town
+- id: harrowby
+  name: Harrowby
+  description: "The market town grown quick on league traffic: new paint, awnings, prices chalked twice and rubbed once."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 560
+    minY: 70
+    minZ: 300
+    maxX: 760
+    maxY: 150
+    maxZ: 480
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - town
+- id: arkanor
+  name: Arkanor
+  description: "The main town and the league's home gym: scaffold, pennants, and a queue outside the gate that did not exist last season."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -20
+    minY: 50
+    minZ: 1200
+    maxX: 220
+    maxY: 130
+    maxZ: 1450
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - town
+- id: rookhaven
+  name: Rookhaven
+  description: The best fight in years was fought here. The gym is honest; the yard behind the freight office is quieter.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -950
+    minY: 50
+    minZ: 790
+    maxX: -740
+    maxY: 130
+    maxZ: 960
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - town
+- id: pellow
+  name: Pellow
+  description: A market town of scales and stalls where the weights have started disagreeing with each other.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -600
+    minY: 45
+    minZ: 190
+    maxX: -430
+    maxY: 120
+    maxZ: 350
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - town
+- id: aldermere
+  name: Aldermere
+  description: "An old hill town: steep lanes, a chapel door with a date cut into it, and a bell that has been muffled since before anyone here was born."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 1220
+    minY: 120
+    minZ: 790
+    maxX: 1420
+    maxY: 220
+    maxZ: 970
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - town
+- id: barrow
+  name: Barrow
+  description: "A poor ridge town now loud with machinery: the league's own road-and-drainage cut runs right along its edge."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -1050
+    minY: 50
+    minZ: 1240
+    maxX: -880
+    maxY: 130
+    maxZ: 1410
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - town
+- id: northgate
+  name: Northgate
+  description: "The last town on the circuit: sandstone walls, the league house with its four seats, and the south road out to the Ward."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 720
+    minY: 50
+    minZ: -1150
+    maxX: 870
+    maxY: 130
+    maxZ: -1040
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - town
+- id: ward_outside
+  name: Outside the Ward
+  description: "The bare ground and old track around the Ward: wind, bent grass, and the way back to the road."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 790
+    minY: 45
+    minZ: -1500
+    maxX: 970
+    maxY: 130
+    maxZ: -1240
+  stagingHint:
+    kind: near_player
+    radius: 18
+  tags:
+    - story
+- id: lk_desk
+  name: Larkwick league desk
+  description: "A trestle desk at the end of the street: three Pokémon on it and a ledger of blank forms."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 968
+    minY: 96
+    minZ: -230
+    maxX: 976
+    maxY: 100
+    maxZ: -222
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: lk_rival
+  name: Nell's place at the desk
+  description: One boot on the desk rail, arms folded, watching who picks what.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 956
+    minY: 95
+    minZ: -230
+    maxX: 964
+    maxY: 99
+    maxZ: -222
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: lk_house
+  name: The nicest house in Larkwick
+  description: Good tomatoes in the garden, slippers by the step, and a signature that costs nothing.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 980
+    minY: 93
+    minZ: -238
+    maxX: 988
+    maxY: 97
+    maxZ: -230
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: dm_gym
+  name: The weighbridge house
+  description: "A quarry weighbridge turned gym: iron scale, painted lines on old boards, rock dust in the corners."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 1256
+    minY: 69
+    minZ: -354
+    maxX: 1264
+    maxY: 73
+    maxZ: -346
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: hb_inn
+  name: The Harrowby inn
+  description: "Key tags, a coach ticket, a freight docket: the same company name on all three."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 640
+    minY: 86
+    minZ: 368
+    maxX: 648
+    maxY: 90
+    maxZ: 376
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: hb_gym
+  name: Harrowby gym
+  description: "A converted auction hall: clean mats, square contract, a leader who keeps his receipts."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 624
+    minY: 98
+    minZ: 386
+    maxX: 632
+    maxY: 102
+    maxZ: 394
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: hb_yard
+  name: The Hollin yard, Harrowby
+  description: "The freight company's home yard: stacked crates, a weighbridge in shadow, and a sign with one surname on it."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 608
+    minY: 104
+    minZ: 402
+    maxX: 616
+    maxY: 108
+    maxZ: 410
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ak_venue
+  name: The Arkanor home gym terrace
+  description: "The league's show gym: pennants, a queue, and the founder working the room."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 80
+    minY: 70
+    minZ: 1310
+    maxX: 88
+    maxY: 74
+    maxZ: 1318
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ak_clerk
+  name: The venue row
+  description: Town clerks, stallholders, a fine pinned to a post and a rent notice pasted over it.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 92
+    minY: 75
+    minZ: 1298
+    maxX: 100
+    maxY: 79
+    maxZ: 1306
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ak_gym
+  name: The Arkanor home gym
+  description: Brass bells on the door, polished boards, and a leader who files every result by hand.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 70
+    minY: 70
+    minZ: 1326
+    maxX: 78
+    maxY: 74
+    maxZ: 1334
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ak_yard
+  name: The Arkanor freight yard
+  description: A doorway off the yard, a man taking coins, and a lamp on a chalk card.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 50
+    minY: 74
+    minZ: 1276
+    maxX: 58
+    maxY: 78
+    maxZ: 1284
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: rh_gym
+  name: Rookhaven gym
+  description: "A boxing-hall gym: ring ropes, cracked tiles, a leader who gives nothing away."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -856
+    minY: 70
+    minZ: 856
+    maxX: -848
+    maxY: 74
+    maxZ: 864
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: rh_yard
+  name: The Rookhaven warehouse door
+  description: Tallow light on a chalk card, a chalked name, and money changing hands at the door.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -886
+    minY: 69
+    minZ: 880
+    maxX: -878
+    maxY: 73
+    maxZ: 888
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: rh_backroom
+  name: The back room
+  description: A table, two chairs, a ledger, and a lamp turned low.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -870
+    minY: 69
+    minZ: 872
+    maxX: -862
+    maxY: 73
+    maxZ: 880
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: pw_stall
+  name: The Pellow scales stall
+  description: A stall of brass scales and stacked greens; the stallholder has stopped trusting her own weights.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -498
+    minY: 63
+    minZ: 266
+    maxX: -490
+    maxY: 67
+    maxZ: 274
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: pw_gym
+  name: Pellow gym
+  description: "A cold-water gym by the market: wet stone, nets, and a leader who talks weather."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -522
+    minY: 64
+    minZ: 250
+    maxX: -514
+    maxY: 68
+    maxZ: 258
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: am_chapel
+  name: The Aldermere chapel door
+  description: A worn door with a date cut into the lintel and a muffled bell on a short rope.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 1284
+    minY: 159
+    minZ: 884
+    maxX: 1292
+    maxY: 163
+    maxZ: 892
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: am_gym
+  name: Aldermere gym
+  description: "A hill town gym: candles, old timber, and a leader who speaks softly of the last time."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 1262
+    minY: 160
+    minZ: 860
+    maxX: 1270
+    maxY: 164
+    maxZ: 868
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: bw_works
+  name: The Barrow Cut
+  description: "The league's own works: a deep cut in the old ground, pumps running, spoil heaps still warm."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -952
+    minY: 74
+    minZ: 1330
+    maxX: -944
+    maxY: 78
+    maxZ: 1338
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: bw_gym
+  name: Barrow gym
+  description: "A works-town gym: steel beams, a foreman's honesty, and mashed-metal dust on the floor."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: -992
+    minY: 70
+    minZ: 1296
+    maxX: -984
+    maxY: 74
+    maxZ: 1304
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ng_office
+  name: The league house, Northgate
+  description: "A sandstone league office: a desk, a bracket board, and the door to the four seats."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 782
+    minY: 69
+    minZ: -1108
+    maxX: 790
+    maxY: 73
+    maxZ: -1100
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ng_gym
+  name: Northgate gym
+  description: A ground-floor gym of packed earth and low ceilings; a leader who has heard everything twice.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 774
+    minY: 69
+    minZ: -1096
+    maxX: 782
+    maxY: 73
+    maxZ: -1088
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ng_e4_1
+  name: Seat one
+  description: "First chair: a room of wind-bent flags and a seat with a name plate."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 794
+    minY: 71
+    minZ: -1116
+    maxX: 802
+    maxY: 75
+    maxZ: -1108
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ng_e4_2
+  name: Seat two
+  description: "Second chair: a good coat on a peg, good manners, and a good cup of tea going cold."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 786
+    minY: 70
+    minZ: -1126
+    maxX: 794
+    maxY: 74
+    maxZ: -1118
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ng_e4_3
+  name: Seat three
+  description: "Third chair: a room of dry stone and dragon icons."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 774
+    minY: 69
+    minZ: -1122
+    maxX: 782
+    maxY: 73
+    maxZ: -1114
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ng_e4_4
+  name: Seat four
+  description: "Fourth chair: a warm room, a cold hearth, and a silver lighter left open."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 766
+    minY: 70
+    minZ: -1112
+    maxX: 774
+    maxY: 74
+    maxZ: -1104
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ng_champion
+  name: The champion's table
+  description: "A plain table and a plain chair: the assessment is done here, and the rank is a line on paper."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 760
+    minY: 69
+    minZ: -1104
+    maxX: 768
+    maxY: 73
+    maxZ: -1096
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ward
+  name: The Ward
+  description: Old standing stones in a ring of bare ground; a seat by the gate and a keeper who does not blink at strangers.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 872
+    minY: 61
+    minZ: -1406
+    maxX: 880
+    maxY: 65
+    maxZ: -1398
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ward_door_face
+  name: The track outside the Ward — Osric Lamm
+  description: "The way out of the Ward: a man in a good coat, a ledger, and the family's offer."
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 860
+    minY: 61
+    minZ: -1370
+    maxX: 868
+    maxY: 65
+    maxZ: -1362
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []
+- id: ward_door_admin
+  name: The track outside the Ward — Dell Rusk
+  description: A man with four Pokémon and no interest in small talk, standing a little behind the ledger.
+  dimension: minecraft:overworld
+  shape:
+    kind: box
+    minX: 842
+    minY: 61
+    minZ: -1366
+    maxX: 850
+    maxY: 65
+    maxZ: -1358
+  stagingHint:
+    kind: near_player
+    radius: 14
+  tags: []

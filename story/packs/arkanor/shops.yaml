@@ -1,0 +1,51 @@
+currency:
+  name: Coins
+  symbol: ₵
+  startingBalance: 40
+shops:
+  - id: harrowby_store
+    title: Harrowby Inn Stores
+    subtitle: Potions, balls and yesterday's bread, kept behind the key desk.
+    kind: npc
+    allowSell: true
+    defaultSellRatio: 0.5
+    npcActorId: inn_clerk
+    categories:
+      - general
+      - healing
+    items:
+      - id: bread
+        itemId: minecraft:bread
+        displayName: Bread
+        category: general
+        count: 1
+        buyPrice: 3
+        sellPrice: 1
+      - id: potion
+        itemId: cobblemon:potion
+        displayName: Potion
+        category: healing
+        count: 1
+        buyPrice: 12
+        sellPrice: 5
+      - id: super_potion
+        itemId: cobblemon:super_potion
+        displayName: Super Potion
+        category: healing
+        count: 1
+        buyPrice: 30
+        sellPrice: 12
+      - id: revive
+        itemId: cobblemon:revive
+        displayName: Revive
+        category: healing
+        count: 1
+        buyPrice: 25
+        sellPrice: 10
+      - id: poke_ball
+        itemId: cobblemon:poke_ball
+        displayName: Poké Ball
+        category: general
+        count: 1
+        buyPrice: 5
+        sellPrice: 2

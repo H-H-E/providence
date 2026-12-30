@@ -1,0 +1,7 @@
+id: arkanor
+version: 1.0.0
+title: The Arkanor League
+description: A poor region quietly run by one family gets a real Pokémon league. Eight badges, four elite seats, a champion's assessment, a made legendary, and the family that would rather have the place left alone.
+progressionMode: hybrid
+entryNodeId: a1_1_starter
+recommendedCapabilities: []

@@ -1,0 +1,675 @@
+canon:
+  facts:
+    - id: league_clean
+      statement: "The Arkanor League is legitimate and beyond the Hollin family's reach: no bought staff, no fixed matches, no rigged badges, ever."
+      tags:
+        - canon
+    - id: family_scope
+      statement: The Hollin family runs the region's quiet money — debt, rents, freight, local business, the fights and the betting, and low-level town offices. It has no hand in the league.
+      tags:
+        - canon
+    - id: mew_wild
+      statement: "Mew is an old, wild local legendary, treated like weather, not a god: no plan, no cult, no prophecy. It can transform and hides in plain sight."
+      tags:
+        - canon
+    - id: keeper_battle
+      statement: "Mew is won at the Ward: the keeper Orrin fights with his own team and never with Mew; beating him wins Mew, and he heals the party straight after."
+      tags:
+        - canon
+    - id: family_war
+      statement: In act four the family makes a legendary of its own from Mew — the whole thing, a sample, or help from inside — and declares war with it; they never enter it in the league.
+      tags:
+        - canon
+    - id: mewtwo_naming
+      statement: Mewtwo is not named by anyone until it is seen; before that it is 'the thing they are making', 'the specimen', or 'it'.
+      tags:
+        - canon
+    - id: champion_rank
+      statement: Champion is a rank the league issues by assessment; more than one trainer can hold it and nobody is dethroned by another's win.
+      tags:
+        - canon
+    - id: no_past
+      statement: "Players have no story before registration: NPCs know them only from the league desk onward."
+      tags:
+        - canon
+  protectedEntities: []
+  forbiddenTopics:
+    - prophecy or chosen-one framing
+    - a villain plan to end the world
+    - amnesia or mirror openings
+    - lore dumps in dialogue or books
+    - torture, permanent death or grimdark shock
+    - teleports or locked doors as story devices
+    - a joinable family or mafia route
+    - buying, fixing or rigging any league match, badge or official
+    - naming Mewtwo before it is seen
+  toneRules:
+    - Dry, grounded, a little wry. Not epic.
+    - Speak plainly the way a neighbour or a clerk speaks; mention weather, work, prices and neighbours more than grand plans.
+    - The league is clean and separate from the family; never hint that a gym, badge or official is bought.
+    - "The family is ordinary, quiet money around the league: say 'the landlord', 'the arrangements', 'the yard'. Never explain the whole business."
+    - "Mew is weather, not a god: locals call it 'the stray'."
+capabilities:
+  allowlist:
+    - core:*
+    - econ:*
+    - shop:*
+    - cobblemon:*
+  denylist:
+    - core:npc_despawn
+  budgets:
+    maxSpawnsPerBeat: 4
+    maxItemGrantsPerBeat: 10
+    maxPokemonLevel: 100
+    maxLevelAboveParty: 50
+    maxHealPerPlayerMinutes: 2
+    maxCurrencyGrantPerBeat: 5000
+    maxCurrencyGrantPerCampaign: 50000
+    minShopPriceMultiplier: 0.75
+    maxShopPriceMultiplier: 1.5
+    allowNegativeBalance: false
+    allowBlockMutation: false
+    allowPlayerHarm: false
+statePolicy:
+  declared:
+    badges_count:
+      scope: server
+      type: number
+      default: 0
+      immutable: false
+      description: Highest badge count written in the league record.
+    badge1_grit:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: Grit Badge is written in the league record.
+    badge2_toll:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: Toll Badge is written in the league record.
+    badge3_bell:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: Bell Badge is written in the league record.
+    badge4_rough:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: Rough Badge is written in the league record.
+    badge5_tide:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: Tide Badge is written in the league record.
+    badge6_hush:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: Hush Badge is written in the league record.
+    badge7_span:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: Span Badge is written in the league record.
+    badge8_gate:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: Gate Badge is written in the league record.
+    e4_bracket_posted:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: The Elite Four bracket is posted for the season.
+    works_decision:
+      scope: server
+      type: string
+      default: ""
+      immutable: false
+      description: What the season decided about the Barrow Cut.
+    season_cleared:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: A challenger has passed the champion's assessment this season.
+    war_declared:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: The Hollin family has declared war.
+    mewtwo_exists:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: The family's made thing exists.
+    family_ended:
+      scope: server
+      type: boolean
+      default: false
+      immutable: false
+      description: The Hollin family's project is over.
+    starterChosen:
+      scope: player
+      type: string
+      default: ""
+      immutable: false
+      description: Which starter the player picked.
+    rivalResult:
+      scope: player
+      type: string
+      default: ""
+      immutable: false
+      description: "First result against the rival: win, loss or fled."
+    voucherGot:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The neighbour has signed a league voucher.
+    atDesk:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player is at the league desk.
+    licensed:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The licence has been issued.
+    letterheadSeen:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player has seen the company name at the Harrowby inn.
+    founderMet:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player has met Halvard Vane at the home gym.
+    sawFightDoor:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player has seen the crowd at the Arkanor freight yard.
+    finePaid:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player covered the stallholder's fine.
+    fussed:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player made a fuss with a badge behind them.
+    walkedPast:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player walked past the town clerk's business.
+    gossipHeard:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player heard the Rookhaven talk about the excellent loser.
+    sawCard:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player watched the warehouse card.
+    seenAtDoor:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player was seen at the warehouse door.
+    toldLeader:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player took the question to Lena Slate.
+    keptWatching:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player kept watching.
+    walkedAway:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player walked away.
+    metFace:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player has met the man with the ledger.
+    atLedger:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player is in the back room.
+    familyAccepted:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Whether the player accepted the family's offer.
+    familyAid:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The family's help arrives either way.
+    familyLedger:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The family keeps a ledger on this player.
+    mewPiece1:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The sign in Pellow.
+    mewPiece2:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The memory in Aldermere.
+    mewPiece3:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The cause at the Barrow Cut.
+    sawWorks:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player has visited the Barrow Cut.
+    worksChoice:
+      scope: player
+      type: string
+      default: ""
+      immutable: false
+      description: Player's answer on the Barrow Cut.
+    neighbourSeatKnown:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The neighbour's Elite Four seat is known.
+    leftWard:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Player is outside the Ward ring.
+    keeperBeaten:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The keeper Orrin is beaten.
+    mewInParty:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Mew joined the party.
+    boxLinkTaken:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Box Link removed for the Ward window.
+    e4BracketPosted:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The bracket is posted and the road to the gauntlet is open.
+    road:
+      scope: player
+      type: string
+      default: ""
+      immutable: false
+      description: "Which road the player took at the door: 1, 2 or 3."
+    familyStanding:
+      scope: player
+      type: string
+      default: ""
+      immutable: false
+      description: How the player stands with the family.
+    bossAce:
+      scope: player
+      type: string
+      default: ""
+      immutable: false
+      description: "Which ace the boss fields: mewtwo or metagross."
+    mewGiven:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Mew was handed over at the door.
+    adminBeaten:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The door admin is beaten.
+    sampleTaken:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The family took a sample all the same.
+    ledgerPressure:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: "Road one: the ledger is called in around the player."
+    gambitErrands:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: "Road two: the cover is kept with errands."
+    seat1:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Elite Four seat 1 is cleared.
+    seat2:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Elite Four seat 2 is cleared.
+    seat3:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Elite Four seat 3 is cleared.
+    seat4:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Elite Four seat 4 is cleared.
+    championRank:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The champion rank is issued.
+    warKnown:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The player knows the war has begun.
+    bossLost:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The player has lost to the boss.
+    bossBeaten:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The boss is beaten.
+    mewtwoOwned:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: Mewtwo is in the player's hands.
+    megaStones:
+      scope: player
+      type: boolean
+      default: false
+      immutable: false
+      description: The mega stones were granted.
+  emergent:
+    enabled: true
+    namespacePrefix: emergent.
+    maxKeys: 64
+    maxStringLength: 240
+events:
+  - on: player.enter_zone
+    match:
+      zoneId: lk_house
+    set:
+      scope: player
+      key: atDesk
+      value: false
+  - on: player.enter_zone
+    match:
+      zoneId: lk_house
+    set:
+      scope: player
+      key: voucherGot
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: lk_desk
+    set:
+      scope: player
+      key: atDesk
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: larkwick
+    set:
+      scope: player
+      key: atDesk
+      value: false
+  - on: player.enter_zone
+    match:
+      zoneId: hb_inn
+    set:
+      scope: player
+      key: letterheadSeen
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: ak_venue
+    set:
+      scope: player
+      key: founderMet
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: ak_yard
+    set:
+      scope: player
+      key: sawFightDoor
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: rookhaven
+    set:
+      scope: player
+      key: gossipHeard
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: rh_yard
+    set:
+      scope: player
+      key: sawCard
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: rh_backroom
+    set:
+      scope: player
+      key: atLedger
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: rh_backroom
+    set:
+      scope: player
+      key: metFace
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: pw_stall
+    set:
+      scope: player
+      key: mewPiece1
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: am_chapel
+    set:
+      scope: player
+      key: mewPiece2
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: bw_works
+    set:
+      scope: player
+      key: sawWorks
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: bw_works
+    set:
+      scope: player
+      key: mewPiece3
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: ng_office
+    set:
+      scope: player
+      key: neighbourSeatKnown
+      value: true
+  - on: player.enter_zone
+    match:
+      zoneId: ward
+    set:
+      scope: player
+      key: leftWard
+      value: false
+  - on: player.enter_zone
+    match:
+      zoneId: ward_outside
+    set:
+      scope: player
+      key: leftWard
+      value: true
+  - on: cobblemon:battle_lost
+    match:
+      actorId: rival
+    set:
+      scope: player
+      key: rivalResult
+      value: loss
+  - on: cobblemon:battle_fled
+    match:
+      actorId: rival
+    set:
+      scope: player
+      key: rivalResult
+      value: fled
+  - on: cobblemon:battle_lost
+    match:
+      actorId: boss
+    set:
+      scope: player
+      key: bossLost
+      value: true
+  - on: cobblemon:battle_fled
+    match:
+      actorId: boss
+    set:
+      scope: player
+      key: bossLost
+      value: true
+npcActions:
+  - id: box_link_return
+    perPlayer: true
+    once: true
+    when:
+      all:
+        - fact:
+            scope: player
+            key: leftWard
+            op: eq
+            value: true
+        - fact:
+            scope: player
+            key: boxLinkTaken
+            op: eq
+            value: true
+    actions:
+      - capability: core:item_grant
+        params:
+          itemId: cobblemonboxlink:box_link
+          count: 1
+          displayName: Box Link
+          lore:
+            - Your Box Link, returned once you were clear of the Ward.
+        target: actor
+convergence:
+  defaultNudgeDelaySec: 300
+  maxEscalationTier: 3
+  escalationRules: []
+dialogue:
+  basePrompt: You are a person in a poor, overlooked region that has just been given a real Pokémon league. Dry, grounded, wry. Speak from your job and your own day; you know only what you saw or heard. Never explain the league's rules or the family's business in a speech. Never say 'as you know'.
+  avoidPhrases:
+    - ancient evil
+    - chosen one
+    - destiny
+    - in this world
+    - as you know
+    - little did
+  maxSentences: 3
+  maxTurnsPerConversation: 6
+  maxFreeTextLength: 240
+emergent:
+  activeWindowSec: 120
+  maxWorldOpsPerMinute: 6
+  conflictGuard: true

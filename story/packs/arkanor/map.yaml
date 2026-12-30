@@ -1,0 +1,413 @@
+worldDefaults:
+  dimension: minecraft:overworld
+  enforceZoneBounds: false
+npcSpawning:
+  enabled: true
+  respawnMissing: true
+  spawnRadiusFromPlayer: 96
+  maxActivePerZone: 8
+  defaultOverhearRadius: 10
+  zoneRules:
+    - zoneId: larkwick
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: dunmere
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: harrowby
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: arkanor
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: rookhaven
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: pellow
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: aldermere
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: barrow
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: northgate
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ward_outside
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: lk_desk
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: lk_rival
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: lk_house
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: dm_gym
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: hb_inn
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: hb_gym
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: hb_yard
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ak_venue
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ak_clerk
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ak_gym
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ak_yard
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: rh_gym
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: rh_yard
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: rh_backroom
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: pw_stall
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: pw_gym
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: am_chapel
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: am_gym
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: bw_works
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: bw_gym
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ng_office
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ng_gym
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ng_e4_1
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ng_e4_2
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ng_e4_3
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ng_e4_4
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ng_champion
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ward
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ward_door_face
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+    - zoneId: ward_door_admin
+      enabled: true
+      maxNpcs: 8
+      allowedMovementModes:
+        - anchored
+      activeInActs:
+        - 1
+        - 2
+        - 3
+        - 4
+cobblemonSpawning:
+  enabled: true
+  zoneRules: []
