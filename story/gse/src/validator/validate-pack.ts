@@ -281,6 +281,184 @@ export function validateStoryPack(pack: StoryPack): ValidationReport {
       }
     }
   }
+  // Validate builder recipes (single-file `recipes:` block or modular recipes.yaml)
+  if (pack.recipes) {
+    const RECIPE_ITEM_RE = /^[a-z0-9_.-]+:[a-z0-9_/.-]+$/;
+    const RECIPE_ID_RE = /^[a-z0-9_-]+$/;
+    const declaredStages = new Set(pack.recipes.stages ?? []);
+    const recipeIds = new Set<string>();
+    const checkRecipeItem = (value: unknown, location: string, label: string): void => {
+      if (typeof value !== "string" || !RECIPE_ITEM_RE.test(value)) {
+        errors.push({
+          severity: "error",
+          code: "RECIPE_INVALID",
+          location,
+          message: `Recipe ${label} '${String(value)}' is not a valid resource location.`,
+        });
+      }
+    };
+    for (const recipe of pack.recipes.recipes) {
+      const loc = `recipes.${recipe.id}`;
+      if (typeof recipe.id !== "string" || !RECIPE_ID_RE.test(recipe.id)) {
+        errors.push({
+          severity: "error",
+          code: "RECIPE_INVALID",
+          location: `recipes.${String(recipe.id)}`,
+          message: `Recipe id '${String(recipe.id)}' must be a lowercase slug.`,
+        });
+      }
+      if (recipeIds.has(recipe.id)) {
+        errors.push({
+          severity: "error",
+          code: "RECIPE_INVALID",
+          location: loc,
+          message: `Duplicate recipe id '${recipe.id}'.`,
+        });
+      }
+      recipeIds.add(recipe.id);
+
+      checkRecipeItem(recipe.result?.item, `${loc}.result.item`, "result item");
+      if (recipe.result?.count !== undefined && (recipe.result.count < 1 || recipe.result.count > 64)) {
+        errors.push({
+          severity: "error",
+          code: "RECIPE_INVALID",
+          location: `${loc}.result.count`,
+          message: `Recipe '${recipe.id}' result.count must be between 1 and 64.`,
+        });
+      }
+
+      if (recipe.key) {
+        for (const [ch, item] of Object.entries(recipe.key)) {
+          if (ch.length !== 1 || /\s/.test(ch)) {
+            errors.push({
+              severity: "error",
+              code: "RECIPE_INVALID",
+              location: `${loc}.key`,
+              message: `Recipe '${recipe.id}' key '${ch}' must be a single non-space character.`,
+            });
+          }
+          checkRecipeItem(item, `${loc}.key.${ch}`, `key[${ch}]`);
+        }
+      }
+      if (recipe.ingredient !== undefined) checkRecipeItem(recipe.ingredient, `${loc}.ingredient`, "ingredient");
+      if (recipe.base !== undefined) checkRecipeItem(recipe.base, `${loc}.base`, "base");
+      if (recipe.template !== undefined) checkRecipeItem(recipe.template, `${loc}.template`, "template");
+      if (recipe.addition !== undefined) checkRecipeItem(recipe.addition, `${loc}.addition`, "addition");
+      if (recipe.ingredients) {
+        recipe.ingredients.forEach((item, index) =>
+          checkRecipeItem(item, `${loc}.ingredients.${index}`, "ingredient"),
+        );
+      }
+
+      switch (recipe.type) {
+        case "shaped": {
+          if (!Array.isArray(recipe.pattern) || recipe.pattern.length < 1 || recipe.pattern.length > 3) {
+            errors.push({
+              severity: "error",
+              code: "RECIPE_INVALID",
+              location: `${loc}.pattern`,
+              message: `Shaped recipe '${recipe.id}' requires 1-3 pattern rows.`,
+            });
+            break;
+          }
+          if (!recipe.key || Object.keys(recipe.key).length === 0) {
+            errors.push({
+              severity: "error",
+              code: "RECIPE_INVALID",
+              location: `${loc}.key`,
+              message: `Shaped recipe '${recipe.id}' requires a key mapping.`,
+            });
+            break;
+          }
+          for (const [rowIndex, row] of recipe.pattern.entries()) {
+            if (typeof row !== "string" || row.length < 1 || row.length > 3) {
+              errors.push({
+                severity: "error",
+                code: "RECIPE_INVALID",
+                location: `${loc}.pattern.${rowIndex}`,
+                message: `Shaped recipe '${recipe.id}' pattern row ${rowIndex} must be 1-3 characters.`,
+              });
+              continue;
+            }
+            for (const ch of row) {
+              if (ch === " ") continue;
+              if (!Object.prototype.hasOwnProperty.call(recipe.key, ch)) {
+                errors.push({
+                  severity: "error",
+                  code: "RECIPE_UNKNOWN_KEY",
+                  location: `${loc}.pattern.${rowIndex}`,
+                  message: `Shaped recipe '${recipe.id}' pattern uses '${ch}' which is missing from key.`,
+                });
+              }
+            }
+          }
+          break;
+        }
+        case "shapeless": {
+          if (!Array.isArray(recipe.ingredients) || recipe.ingredients.length === 0) {
+            errors.push({
+              severity: "error",
+              code: "RECIPE_INVALID",
+              location: `${loc}.ingredients`,
+              message: `Shapeless recipe '${recipe.id}' requires a non-empty ingredients list.`,
+            });
+          }
+          break;
+        }
+        case "smelting": {
+          if (!recipe.ingredient) {
+            errors.push({
+              severity: "error",
+              code: "RECIPE_INVALID",
+              location: `${loc}.ingredient`,
+              message: `Smelting recipe '${recipe.id}' requires an ingredient.`,
+            });
+          }
+          break;
+        }
+        case "smithing": {
+          if (!recipe.base || !recipe.addition) {
+            errors.push({
+              severity: "error",
+              code: "RECIPE_INVALID",
+              location: loc,
+              message: `Smithing recipe '${recipe.id}' requires base and addition item ids.`,
+            });
+          }
+          break;
+        }
+        case "custom": {
+          if (!recipe.json || typeof recipe.json !== "object" || typeof recipe.json.type !== "string") {
+            errors.push({
+              severity: "error",
+              code: "RECIPE_INVALID",
+              location: `${loc}.json`,
+              message: `Custom recipe '${recipe.id}' requires a json object with a 'type' field.`,
+            });
+          }
+          break;
+        }
+        default: {
+          errors.push({
+            severity: "error",
+            code: "RECIPE_INVALID",
+            location: loc,
+            message: `Recipe '${recipe.id}' has unknown type '${String(recipe.type)}'.`,
+          });
+        }
+      }
+
+      if (recipe.stage !== undefined && !declaredStages.has(recipe.stage)) {
+        errors.push({
+          severity: "error",
+          code: "RECIPE_UNKNOWN_STAGE",
+          location: `${loc}.stage`,
+          message: `Recipe '${recipe.id}' references stage '${recipe.stage}' which is not listed in recipes.stages.`,
+        });
+      }
+    }
+  }
+
   for (const c of pack.cast) {
     if (c.shopId && !shopIds.has(c.shopId)) {
       errors.push({

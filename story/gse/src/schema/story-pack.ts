@@ -6,6 +6,17 @@ import { z } from "zod";
 export const ProgressionModeSchema = z.enum(["hybrid", "shared", "per_player"]);
 export type ProgressionMode = z.infer<typeof ProgressionModeSchema>;
 
+export const AuditIgnoreSchema = z.object({
+  code: z.string().min(1),
+  path: z.string().min(1).optional(),
+});
+export type AuditIgnore = z.infer<typeof AuditIgnoreSchema>;
+
+export const ManifestAuditSchema = z.object({
+  ignore: z.array(AuditIgnoreSchema).default([]),
+});
+export type ManifestAudit = z.infer<typeof ManifestAuditSchema>;
+
 export const ManifestSchema = z.object({
   id: z.string().regex(/^[a-z0-9_-]+$/),
   version: z.string().min(1),
@@ -14,6 +25,8 @@ export const ManifestSchema = z.object({
   progressionMode: ProgressionModeSchema.default("hybrid"),
   entryNodeId: z.string().min(1),
   recommendedCapabilities: z.array(z.string()).default([]),
+  /** Optional audit-tool configuration (suppress specific findings by code/path). */
+  audit: ManifestAuditSchema.optional(),
 });
 export type Manifest = z.infer<typeof ManifestSchema>;
 
@@ -424,6 +437,35 @@ export const ShopsConfigSchema = z.object({
 });
 export type ShopsConfig = z.infer<typeof ShopsConfigSchema>;
 
+export const RecipeDefSchema = z.object({
+  id: z.string().regex(/^[a-z0-9_-]+$/),
+  type: z.enum(["shaped", "shapeless", "smelting", "smithing", "custom"]),
+  pattern: z.array(z.string()).optional(),
+  key: z.record(z.string(), z.string()).optional(),
+  ingredients: z.array(z.string()).optional(),
+  ingredient: z.string().optional(),
+  base: z.string().optional(),
+  template: z.string().optional(),
+  addition: z.string().optional(),
+  result: z.object({
+    item: z.string().min(1),
+    count: z.number().int().min(1).max(64).optional(),
+  }),
+  experience: z.number().min(0).optional(),
+  time: z.number().int().min(1).optional(),
+  stage: z.string().min(1).optional(),
+  unlock: PredicateSchema.optional(),
+  json: z.record(z.string(), z.unknown()).optional(),
+});
+export type RecipeDef = z.infer<typeof RecipeDefSchema>;
+
+export const RecipesConfigSchema = z.object({
+  stages: z.array(z.string().min(1)).optional(),
+  prices: z.record(z.string(), z.number()).optional(),
+  recipes: z.array(RecipeDefSchema).default([]),
+});
+export type RecipesConfig = z.infer<typeof RecipesConfigSchema>;
+
 export const StoryPackSchema = z.object({
   manifest: ManifestSchema,
   bounds: BoundsSchema,
@@ -435,6 +477,7 @@ export const StoryPackSchema = z.object({
   leads: z.array(LeadSchema).default([]),
   map: MapSettingsSchema.optional(),
   shops: ShopsConfigSchema.optional(),
+  recipes: RecipesConfigSchema.optional(),
   /** Adapter/mod-specific data; ignored by the core validator. */
   extensions: z.record(z.string(), z.unknown()).optional(),
 });
@@ -480,6 +523,7 @@ export function loadStoryPack(dirOrFile: string): StoryPack {
     const plotRaw = parseDataFile(findModularFile(dirOrFile, "plot"));
     const mapFile = findOptionalModularFile(dirOrFile, "map");
     const shopsFile = findOptionalModularFile(dirOrFile, "shops");
+    const recipesFile = findOptionalModularFile(dirOrFile, "recipes");
     const zones = Array.isArray(zonesRaw)
       ? zonesRaw
       : (zonesRaw as Record<string, unknown>)?.zones ?? zonesRaw;
@@ -497,6 +541,7 @@ export function loadStoryPack(dirOrFile: string): StoryPack {
       plot,
       ...(mapFile ? { map: parseDataFile(mapFile) } : {}),
       ...(shopsFile ? { shops: parseDataFile(shopsFile) } : {}),
+      ...(recipesFile ? { recipes: parseDataFile(recipesFile) } : {}),
     };
   } else {
     raw = parseDataFile(dirOrFile);
