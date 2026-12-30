@@ -1,6 +1,7 @@
 # NPC dialogue caching — plan
 
-Status: agreed design from grilling rounds 1–3 (2026-12-29); plan only, implementation follows on this branch.
+Status: implemented and audited on this branch (2026-12-29); 136 gse tests green (29 in
+`dialogue-cache.test.ts`), gse typecheck/build, story and root Gradle compile green.
 Branch: `john/npc-cache` (off `main`).
 Companion: [TOKEN-EFFICIENCY-PLAN.md](TOKEN-EFFICIENCY-PLAN.md) (D16–D23). Decisions below continue at D24.
 
@@ -33,7 +34,7 @@ Companion: [TOKEN-EFFICIENCY-PLAN.md](TOKEN-EFFICIENCY-PLAN.md) (D16–D23). Dec
 | --- | --- |
 | D24 | **Micro-only, pure-dialogue cache**: only `llm.runMicro` results are cached, and only when `source === "llm"` (mock fallback outputs are never stored) and the final output has empty `proposedCommands` and empty `stateDeltas` and no rejected actions. Mock micro provider bypasses the cache (uncached, deterministic). Same cache entry can be served repeatedly (no once-per-conversation ban). |
 | D25 | **Two scopes**: global for player-neutral intents — `npc.interact` greeting and standalone farewells (free-text farewell intent or farewell choice id; the explicit `goodbye` choice keeps its deterministic guard) — generated from a neutralized micro context; everything else per-player. Lookup order: per-player entry, then global entry; global miss writes global only. Global entries are keyed with `caseId` (when in a case) and never include player-specific fields. |
-| D26 | **Extensible "when to regen" data**: every micro-context data interface exposes a regen provider `{id, scope, collect()}`; the cache signature is canonical JSON of all providers' values and `cache_key = sha256("dialogue-cache-v1:" + signature_json)`. Built-in providers cover pack content (hash of whole pack JSON), scope (world/case/player), input (kind + choiceId or normalized free text), NPC (id/zone/mood/agenda/beliefs), story state (active node ids + exposed world facts), capabilities catalog, offered leads, NPC flags (shop/trainer), and player facts (zone, party species+level, badges, pokedex count, stats, recent craft, recent advancements, partyStatus, companions with minutes, allied helpers, relationship bucket). Memory text, chronicle text and conversation turn counter are excluded. Regenerate only when a provider's value changes (cache key changes → miss). |
+| D26 | **Extensible "when to regen" data**: every micro-context data interface exposes a regen provider `{id, scope, collect()}`; the cache signature is canonical JSON of all providers' values and `cache_key = sha256("dialogue-cache-v1:" + signature_json)`. Built-in providers cover pack content (hash of whole pack JSON), scope (world/case/player), input (kind + choiceId or normalized free text), conversation phase (coarse `none`/`normal`/`penultimate`/`last` so wrap-up turns never replay mid-conversation replies), NPC (id/zone/mood/agenda/beliefs), story state (active node ids + exposed world facts), capabilities catalog, offered leads, NPC flags (shop/trainer), and player facts (zone, party species+level, badges, pokedex count, stats, recent craft, recent advancements, partyStatus, companions with minutes, allied helpers, relationship bucket). Global signatures are collected from the neutralized context. Memory text, chronicle text and the raw turn number are excluded. Regenerate only when a provider's value changes (cache key changes → miss). |
 | D27 | **Hit path**: on a hit skip `runMicro`, action review, hydration and `BoundsGuard` (cached output has no commands/deltas), then run the normal transaction/emit path: clamp relationship delta, update mood, append `npc_memory`, enforce `forceClose = output.endConversation || turnNumber >= maxTurns`, append current `lead:*` choices, emit `core:dialogue_open`/`core:dialogue_update`/`core:dialogue_close`, overhear notify, transitions/journal/shops. |
 | D28 | **Storage**: SQLite table `dialogue_cache_v1` in the existing world DB (see contract below); payload JSON is the dialogue-only subset (`spokenText, tone, choices, memoryNote, relationshipDelta, endConversation`) validated on read. Eviction is size-based LRU on total `payload_bytes`; default cap **3,758,096,384 bytes (3.5 GiB)**; default TTL **0 (no expiry)** — timing is not the bound, size is. |
 | D29 | **Config**: `GSE_DIALOGUE_CACHE=0` disables (default on), `GSE_DIALOGUE_CACHE_TTL_HOURS` optional time expiry (default 0 = never), `GSE_DIALOGUE_CACHE_MAX_BYTES` caps total payload text (default 3758096384). Effective enable = `dialogueCache.enabled && micro.provider !== "mock"`. |
@@ -180,7 +181,7 @@ export const DialogueCachePayloadSchema = z.object({
 export function toCachePayload(out: NpcResponderOutput): DialogueCachePayload;
 export function fromCachePayload(p: DialogueCachePayload): NpcResponderOutput; // stateDeltas: [], proposedCommands: []
 export interface DialogueRegenProvider {
-  id: string; // "pack" | "scope" | "input" | "npc" | "storyState" | "capabilities" | "leads" | "npcFlags" | "playerFacts"
+  id: string; // "pack" | "scope" | "input" | "conversationPhase" | "npc" | "storyState" | "capabilities" | "leads" | "npcFlags" | "playerFacts"
   scope: "global" | "player" | "both";
   collect(ctx: MicroPromptContext, meta: { worldId: string; caseId: string | null; playerId: string; scope: "global" | "player" }): unknown;
 }
@@ -210,6 +211,10 @@ Regen provider contents:
 - `scope` (both): `{ worldId, caseId, scope, playerId: scope === "player" ? meta.playerId : null }`.
 - `input` (both): `{ inputKind, input }` where input is choiceId for `choice` (fallback normalized text),
   normalized text for `free_text`, `""` for `interact`.
+- `conversationPhase` (both): `"none"` when `conversationTurn`/`maxConversationTurns` is undefined,
+  else `"last"` (turn ≥ max), `"penultimate"` (turn = max − 1), otherwise `"normal"`. Global
+  signatures are collected from `neutralizeMicroContextForGlobal(ctx)`, so global entries are
+  always `"none"` (same context used for the prompt).
 - `npc` (both): `{ npcId, zoneId, mood, agenda, beliefs }` from the active `npcState`.
 - `storyState` (both): `{ activeNodeIds: sorted ids, worldFacts: sorted {key, kind, value} }` (global: `[]`).
 - `capabilities` (both): sorted `{id, description, parameters, whenToUse, requires}` hashed.
@@ -263,16 +268,57 @@ Regen provider contents:
 - Cache for macro director outputs — out of scope (micro only).
 - Per-pack cache toggles/schema fields — env knobs are enough for now.
 
+## Regen-condition audit (post-implementation)
+
+Audit performed against `buildMicroBaseMessages`, `buildMicroRefineMessages`, `buildActionReviewMessages`,
+`buildActionFeedbackMessages`, and the engine's live-mode context construction
+(`handleNpcTurnSerial`: `remote` strips memory/chronicle/world facts, aliases the player, and maps
+input/choiceId to a topic). Every exposed input either has a provider or an explicit reason.
+
+| Exposed input | Regen handling | Notes |
+| --- | --- | --- |
+| Pack manifest, canon, tone/dialogue bounds, cast, zones, leads, plot nodes, shops, capability config | `pack` provider hashes the whole pack | Any pack edit changes the key; no stale prompt bytes. |
+| NPC cast-member schema (persona, speech style, knowledge, agenda, profile, appearance) | `npcSchemaHash` stored per row + startup `reconcileNpcSchemas`; also covered by pack hash | D32 dumps changed/removed NPC rows on engine startup. |
+| World / case / player identity | `scope` provider (`worldId`, `caseId`, `scope`, `playerId` for player scope) | Global entries null `playerId` and stay case-scoped. |
+| Input kind, choiceId, free text | `input` provider | Live remote mode shows the model the sanitized topic/choiceId, so the key matches the model-visible input; raw text is not exposed to the model. |
+| Conversation turn / wrap-up instructions | **`conversationPhase` provider (audit fix)** | Raw turn number excluded so repeated normal turns hit; penultimate/last phases get separate keys so wrap-up reply (`endConversation` etc.) is never replayed mid-conversation (and vice versa). |
+| NPC state: zone, mood, agenda, beliefs; shop/trainer flags | `npc`, `npcFlags`, plus pack hash | Relationship map is consumed via `relationship` below. |
+| Active plot nodes, world facts | `storyState` provider | World facts are empty for live remote prompts (stripped) but included for player scope for future local providers. |
+| Capabilities catalog (id, description, parameters, whenToUse, requires) | `capabilities` provider hashes sorted catalog | Offered actions also filter on `partyStatus` and NPC flags, which are keyed. |
+| Offered leads | `leads` provider (player scope) | Global entries carry `[]`; lead choices are appended fresh on emit after a hit. |
+| Player profile: zone, party species+level, badges, pokedexCaught, stats, craft top 5, advancements last 5, partyStatus, companions name+minutes, allied helpers | `playerFacts` provider hash | Matches the fields the micro base prompt renders (plus `relationshipBucket`). |
+| Relationship value | `relationshipBucket` label | Base prompt also prints the raw number; bucket thresholds match `formatBondLabel`, refine uses only the label. Accepted approximation: including the raw number would defeat reuse because relationship rises on hits; responses do not vocalize the number. |
+| NPC memory, chronicle, world facts text | Excluded by D26 | While caching is active the provider is live/remote, and `handleNpcTurnSerial` sets these arrays to `[]` before `runMicro`, so the cached prompt never contains them; mock mode is uncached. |
+| Turn counter | Excluded (see `conversationPhase`) | Only coarse phase matters for prompt instructions. |
+| Micro provider/model/temperature/refine config | Not in the signature | Changing model config reuses existing text (still valid in-world; voice may differ). Add a provider if model-change invalidation is wanted later. |
+
+Other audit notes:
+
+- **Global signature matches global prompt**: the plan for a global entry is now collected from the
+  neutralized context (same object passed to `runMicro`), so the key and the prompt see identical
+  inputs; global greetings/farewells intentionally omit memory/personalization and lead choices are
+  appended per player after the hit.
+- **Budget guard precedes lookup**: an exhausted daily micro budget returns the deterministic refusal
+  before the cache lookup, so cached (zero-cost) replies are not served while the budget is blocked.
+  This is not a missed-regen gap; serving cache hits past budget could be a later optimization.
+- **Global neutral party status**: `partyStatus` is neutral `"unknown"` in global prompts (generic
+  `party:nonempty` capabilities remain offered), so a cached global greeting could suggest a
+  party-related choice to a player with none; engine guards still reject the action. If this is
+  observed in play, sanitize global choices or include party status in the global key.
+- Tests cover key invalidation for every provider, phase separation, exclusion of memory/chronicle/raw
+  turn, global privacy/neutralization, side-effect turns not cached, flow preservation, eviction,
+  persistence, mock/disable bypass, and NPC schema dump.
+
 ## Risks / notes
 
 - Provider fallbacks (`source: "mock"` on live failure) must not be cached or a canned fallback
   would stick; guarded by the `source === "llm"` store rule.
 - Global greeting/farewell caches use a neutralized prompt, so they will be plainer than a live
   personalized line by design; per-player dialogues retain personalization.
-- Memory/chronicle/turn counter are excluded from the signature per D26; replies may be generic
-  rather than referencing the latest memory, but story-state providers still invalidate on node,
-  fact, mood, lead, party, relationship-bucket or capability changes.
+- Memory/chronicle text and the raw turn counter are excluded from the signature per D26 (coarse
+  conversation phase is included); replies may be generic rather than referencing the latest
+  memory, but story-state providers still invalidate on node, fact, mood, lead, party,
+  relationship-bucket, capability, phase or pack/NPC-schema changes.
 
 ## Next action
-Implement Phase 1 (DB/config + dialogue-cache module) in parallel, then Phase 2 engine wiring and
-tests, verify, and commit in logical commits.
+Done on this branch; run the verification commands above and commit/push when approved.
