@@ -4,6 +4,8 @@ Original Providence 1.1 is the default. Its build, saves, /pv commands and campa
 
 ## Optional campaign experiments
 
+[Play or replay the Storylet Studio sandbox](gse/sandbox/README.md). Each player receives a hand from the runtime. Improvise a story one turn at a time across sessions.
+
 [Replay the four-player expeditions](gse/expeditions/README.md) for Create, Cobblemon and Ars Nouveau. This separate operator CLI supports AMI item discovery, a generated KubeJS event feed, dependency checks and conditional scenes. The shipped council remains unchanged.
 
 ## Run the example

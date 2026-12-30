@@ -1,0 +1,22 @@
+stock: { source: 2, wards: 1, echoes: 0, names: 0 }
+actions:
+  weather:
+    breach: { wards: -1, echoes: 2 }
+    bloom: { source: 2 }
+    whisper: { echoes: 1 }
+  bo:
+    harvest: { source: 1 }
+    siphon: { wards: -1, source: 4 }
+    distill: { echoes: -1, source: 2 }
+  kit:
+    listen: { echoes: 1 }
+    decipher: { echoes: -2, names: 2 }
+    scry: { source: -2, names: 1 }
+  inez:
+    inscribe: { names: -1, wards: 3 }
+    shield: { source: -1, wards: 1 }
+    copy: { echoes: 1 }
+  sam:
+    dispel: { wards: -2, names: 1 }
+    remember: { names: -1, echoes: 3 }
+    meditate: { source: 1 }

@@ -11,6 +11,7 @@ A **preference** describes someone's view. A **direction** names a goal they wan
 | 2026-12-29 | H-H-E | Direction | Give players different personal stories that gradually intersect. One player's discovery should give someone else a reason to seek them out, share evidence or ask for help. |
 | 2026-12-29 | H-H-E | Direction | Support all three ways to play. Design for a regular 2–4 player party, friends who log in at different times and larger public servers with overlapping groups. [Multiplayer goals](ROADMAP.md#3-support-all-three-ways-to-play) |
 | 2026-12-29 | H-H-E | Preference | Demonstrate the story with players who have different personalities. Follow them across sessions and show when each starts needing the others. [Recorded season](SEASON.md) |
+| 2026-12-29 | H-H-E | Request | Use the actual Storylet Studio runtime to let four-player stories emerge across sessions in all three packs. Direct each turn from the available choices without scripting the campaigns in advance. [Sandbox](../story/gse/sandbox/README.md) |
 
 ## Architecture and modpacks
 

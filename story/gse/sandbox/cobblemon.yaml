@@ -1,0 +1,22 @@
+stock: { sightings: 0, berries: 2, eggs: 0, wild: 1 }
+actions:
+  weather:
+    migration: { wild: 1 }
+    frost: { berries: -1 }
+    tracks: { sightings: 1 }
+  bo:
+    scan: { sightings: 1 }
+    lure: { berries: -1, sightings: 3 }
+    tag: { wild: -1, sightings: 4 }
+  kit:
+    plant: { berries: 1 }
+    map_grove: { sightings: -2, berries: 4 }
+    guard_nest: { sightings: -1, eggs: 1 }
+  inez:
+    hatch: { eggs: -1, wild: 2 }
+    breed: { berries: -2, eggs: 2 }
+    count: { sightings: 1 }
+  sam:
+    release: { eggs: -2, wild: 3 }
+    patrol: { berries: 1 }
+    feed: { berries: -2, wild: 1 }

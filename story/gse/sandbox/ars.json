@@ -1,0 +1,50 @@
+[
+  {
+    "move": "distill",
+    "note": "Bo bottles one of the two voices that slipped through the broken ward. It stops asking for a blanket."
+  },
+  {
+    "move": "scry",
+    "note": "Kit spends half the Source looking for the owner of the blanket. On the glass, a child writes Nell in reverse."
+  },
+  {
+    "move": "copy",
+    "note": "Inez could shield the room. Instead she copies the backward letters, and a second voice joins in on the last L."
+  },
+  {
+    "move": "remember",
+    "note": "Sam says Nell aloud. The ink vanishes. Three voices reply in different accents, all claiming the same bed."
+  },
+  {
+    "move": "harvest",
+    "note": "Bo gathers fresh Source rather than distilling another voice. He has started sleeping outside."
+  },
+  {
+    "move": "decipher",
+    "note": "Kit separates two voices and finds two signatures. Nell is the midwife. The second name is Sam’s."
+  },
+  {
+    "move": "inscribe",
+    "note": "Inez uses Nell’s signature to raise three wards. She leaves Sam’s untouched and asks why the nursery knows him."
+  },
+  {
+    "move": "dispel",
+    "note": "Sam breaks two wards to read the cot label. He was a twin. The name under his is June."
+  },
+  {
+    "move": "siphon",
+    "note": "Bo refuses to bottle June. He drains the last ward instead, and the nursery door opens onto a snowy street."
+  },
+  {
+    "move": "listen",
+    "note": "Kit holds the door open long enough to hear June call Sam by his childhood nickname, Button."
+  },
+  {
+    "move": "shield",
+    "note": "Inez shields the open doorway from the snow. She can keep someone warm without binding either name."
+  },
+  {
+    "move": "remember",
+    "note": "Sam speaks June’s name into the street. Three echoes return. The last asks for a blanket. This time Bo brings one."
+  }
+]
