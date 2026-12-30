@@ -1,0 +1,54 @@
+canon:
+  facts:
+    - id: tide
+      statement: The evening ferry only sails when the harbor lamp is lit.
+      tags: []
+    - id: lamp
+      statement: The harbor lamp was found dark at dusk with its key missing.
+      tags: []
+  protectedEntities: []
+  forbiddenTopics: []
+  toneRules:
+    - Speak plainly, like a neighbor at the end of a long day.
+    - Mention weather, work and neighbors more than grand plans.
+capabilities:
+  allowlist:
+    - core:*
+    - shop:*
+    - econ:*
+  denylist:
+    - core:npc_despawn
+  budgets:
+    maxSpawnsPerBeat: 4
+    maxItemGrantsPerBeat: 6
+    maxPokemonLevel: 100
+    maxLevelAboveParty: 6
+    maxHealPerPlayerMinutes: 2
+    maxCurrencyGrantPerBeat: 5000
+    maxCurrencyGrantPerCampaign: 50000
+    minShopPriceMultiplier: 0.75
+    maxShopPriceMultiplier: 1.5
+    allowNegativeBalance: false
+    allowBlockMutation: false
+    allowPlayerHarm: false
+statePolicy:
+  declared:
+    lamp_state:
+      scope: world
+      type: enum
+      default: dark
+      values:
+        - dark
+        - lit
+      immutable: false
+      description: Whether the harbor lamp was lit after a case.
+  emergent:
+    enabled: true
+    namespacePrefix: emergent.
+    maxKeys: 64
+    maxStringLength: 240
+events: []
+convergence:
+  defaultNudgeDelaySec: 300
+  maxEscalationTier: 3
+  escalationRules: []

@@ -1,0 +1,5 @@
+- id: lamp
+  actorId: keeper
+  nodeId: harbor
+  title: Light the harbor lamp
+  description: Edda asks you to find out why the harbor lamp is dark before the ferry is due.

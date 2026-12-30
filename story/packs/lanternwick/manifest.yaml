@@ -1,0 +1,7 @@
+id: lanternwick
+version: 1.0.0
+title: Lanternwick
+description: A small harbor town where the lighthouse lamp has gone dark before the evening ferry.
+progressionMode: hybrid
+entryNodeId: harbor
+recommendedCapabilities: []

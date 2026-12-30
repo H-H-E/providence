@@ -50,6 +50,20 @@ node dist/cli.js audit world --db data/wayhouse.sqlite [--json]
 
 `pack audit` checks money loops and price-versus-cost (from pack recipes, parsed KubeJS scripts and `recipes.prices` anchors), dead facts, unused or unknown capability namespaces and prompt-token budgets; add `manifest.audit.ignore` to suppress specific findings. KubeJS 1.21.1 does not support recipe stages, so recipe `stage`/`unlock` are compiled as comments and reported as warnings. Event→fact bindings live under `bounds.events` and fire only for players with an open case.
 
+## Pack builder (agent-first)
+
+[`story/builder`](builder/README.md) is the dedicated authoring toolset for story packs and pack content: one tool registry exposed through a CLI (`providence-builder`) and a stdio MCP server, with no custom UI. It edits modular projects under `story/packs/<id>/` (the new starter project is [`packs/lanternwick/`](packs/lanternwick/builder.yaml); `packs/wayhouse.yaml` stays the legacy single-file pack) and covers:
+
+- **Story & pack editing**: validated path-based edits across every pack section through two-step, hash-checked change sets (propose with diff → explicit apply).
+- **Recipes**: story recipes stay in pack `recipes:` YAML; builder system ops in `packops.yaml` compile datapack-first, emitting KubeJS only for what a datapack cannot express.
+- **Packwiz mod list**: author-side `packwiz/` pack (`pack.toml`, `index.toml`, `mods/*.pw.toml`) with add/remove/validate and a diff against the dev instance's mods; no player export flow.
+- **World config & map**: compiled map config plus deterministic layout JSON and SVG preview from the authored zone graph (no save parsing).
+- **NPC spawn logic**: authored home zones/movement/patrol waypoints and `map.npcSpawning` rules with validation and deterministic per-act spawn simulation (no Java spawner changes).
+- **Balance pass**: economy/pricing, progression pacing, trainer scaling, loot/drop rates and spawn densities from authored data, dev-instance mod jars and operator dumps; findings and proposed diffs apply only explicitly.
+- **Dev environment**: explicit, opt-in PrismLauncher tools for the allowlisted `gse-test` dev instance (`mc.status`, `mc.world` read-only; `mc.launch`; dev-only auto-op of the locally signed-in account through Minecraft's `ops.json`). No production deploy, Docker/container or mount management.
+
+See [the builder guide](builder/README.md) for setup, MCP configuration, commands and safety rules, and [the plan](docs/BUILDER-PLAN.md) for the decisions behind it.
+
 ## Where to build
 
 | Feature | Start here |

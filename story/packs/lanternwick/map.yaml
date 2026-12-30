@@ -1,0 +1,37 @@
+worldDefaults:
+  dimension: minecraft:overworld
+  enforceZoneBounds: false
+npcSpawning:
+  enabled: true
+  respawnMissing: true
+  spawnRadiusFromPlayer: 24
+  maxActivePerZone: 4
+  defaultOverhearRadius: 10
+  zoneRules:
+    - zoneId: harbor
+      enabled: true
+      maxNpcs: 2
+      allowedMovementModes:
+        - anchored
+        - patrol
+      activeInActs:
+        - 1
+        - 2
+    - zoneId: lighthouse
+      enabled: true
+      maxNpcs: 1
+      allowedMovementModes:
+        - patrol
+      activeInActs:
+        - 1
+        - 2
+      patrolWaypoints:
+        - x: 120
+          y: 64
+          z: -30
+        - x: 132
+          y: 64
+          z: -20
+cobblemonSpawning:
+  enabled: true
+  zoneRules: []
