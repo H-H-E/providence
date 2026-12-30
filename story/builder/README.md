@@ -100,8 +100,8 @@ node story/builder/dist/cli.js changeset apply cs_xxxxxxxxxxxx
 
 `story.edit` path grammar: dot properties, bracket index `[0]`, bracket match `[id=keeper]`,
 quoted keys `["minecraft:bread"]`. Covers manifest, bounds, cast (including
-`cast[id=keeper].capabilities`), zones, leads, plot nodes, objectives, outcomes, shops, recipes,
-map and extensions. Ops: `set`, `remove`, `insert`.
+`cast[id=keeper].capabilities` and `cast[id=keeper].conversationMode`), zones, leads, plot nodes,
+objectives, outcomes, actions, shops, recipes, map and extensions. Ops: `set`, `remove`, `insert`.
 
 ## Capabilities
 
@@ -131,6 +131,14 @@ cast:
 
 - `cast[].capabilities` is optional; omitting it keeps legacy allow behavior and validation warns
   (`CAPABILITY_ALLOWLIST_OMITTED`). The starter and `story/packs/lanternwick/` emit explicit lists.
+- `core:npc_engage` lets a pack action have an NPC start a conversation with a target player
+  (`params.actorId`, `target: actor` or `all_players`); the GSE runs the opening turn and emits
+  `core:dialogue_open`. Validation rejects an unknown actor (`UNKNOWN_ENGAGE_ACTOR`) and
+  `target: none` (`ENGAGE_TARGET_MISSING`). Author it in `entryActions` / `outcomes[].actions`.
+- `cast[].conversationMode` is `exclusive` (default) or `parallel`; `parallel` runs one
+  conversation instance per player for that NPC so multiplayer scenes and several players talking
+  to one NPC work at once. `spawn.show` reports it per cast member; the starter sets `parallel`
+  on the shopkeeper.
 - `shop:open_shop` requires `cast.shopId`; `cobblemon:start_trainer_battle` requires
   `cast.trainerProfile`. `capabilities.show` lists missing setup per cast (`setupIssues`).
 - Edit allowlists through `story.edit`, e.g.
@@ -180,7 +188,7 @@ saves or region files are parsed.
 Author cast home zones, movement modes, patrol waypoints and `map.npcSpawning` rules via
 `story.edit`. Then:
 
-- `spawn.show` — effective spawn model per cast member
+- `spawn.show` — effective spawn and conversation model per cast member (including `conversationMode`)
 - `spawn.validate` — zone refs, caps, movement modes, patrol waypoints, acts, staging hints
 - `spawn.simulate` — deterministic per-act spawn simulation (zone rule filters, caps, mirroring
   Java `ZoneManager` staging-hint anchor resolution and `NpcManager` jitter)

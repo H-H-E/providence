@@ -118,6 +118,27 @@ validator reports `UNKNOWN_CAPABILITY`, `CAPABILITY_NOT_ASSIGNED_TO_CAST`,
 allowlist keeps legacy allow behavior with the warning; the starter and
 `story/packs/lanternwick/` declare explicit lists.
 
+### Multi-player NPC scenes
+
+Only some NPCs need to serve several players at once. Set `conversationMode: parallel` on
+those cast members (default `exclusive` keeps the single busy line), and let an NPC start a
+conversation with `core:npc_engage` actions in plot node entry/outcome actions:
+
+```sh
+node story/builder/dist/cli.js story edit --project /tmp/pvb-cap-demo \
+  --ops '[{"op":"set","path":"cast[id=keeper].conversationMode","value":"parallel"}]'
+node story/builder/dist/cli.js story edit --project /tmp/pvb-cap-demo \
+  --ops '[{"op":"set","path":"plot.nodes[id=harbor].outcomes[id=take_key].actions","value":[{"capability":"core:npc_engage","params":{"actorId":"keeper"},"target":"all_players"}]}]'
+node story/builder/dist/cli.js changeset apply <changeSetId>
+node story/builder/dist/cli.js spawn show --project /tmp/pvb-cap-demo
+node story/builder/dist/cli.js capabilities show --project /tmp/pvb-cap-demo --npc keeper
+```
+
+`core:npc_engage` must name a cast member in `params.actorId` and use `target: actor` or
+`all_players`; validation reports `UNKNOWN_ENGAGE_ACTOR` / `ENGAGE_TARGET_MISSING`. Parallel
+NPCs run one conversation instance per player, so an `all_players` engage opens a separate
+NPC-first dialogue for each targeted player; exclusive NPCs skip a busy instance.
+
 ## Common author tasks
 
 All of these read `--project <dir>`; mutating ones return change sets to apply.
