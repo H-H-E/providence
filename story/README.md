@@ -10,11 +10,12 @@ Story plays as an optional layer on a server. Classic Providence (`/pv`, root mo
 - **Opting in** · talk to an NPC and accept a lead in the dialogue choices. Declining is silent and the lead stays on offer. Accepting opens a case scoped to your group.
 - **Journal and HUD** · objectives appear in the journal (`J`) and the one-line HUD only after you accept a lead. They complete from world facts: entering a zone, showing or holding an item, an advancement, a craft or a dialogue choice. No broadcasts, timers or forced prompts.
 - **Solo and co-op** · every normal beat is finishable alone; a second player makes it cheaper, shorter or opens an optional outcome.
-- **Commands** · `/pvs status`, `/pvs journal`, `/pvs waypoint`, `/pvs leave` (mutes you; `/pvs join` resumes). `/pvs council …` exists only with the legacy pack.
+- **Shops and economy** · NPC shopkeepers open their shop from the same dialogue (or with the Shop button) and `/pvs shop [shopId]` opens the server shop; `/pvs balance` and `/pvs pay <player> <amount>` handle coins. Built-in economy by default, optional CobbleDollars. Shop items can unlock from case facts.
+- **Commands** · `/pvs status`, `/pvs journal`, `/pvs waypoint`, `/pvs leave` (mutes you; `/pvs join` resumes), `/pvs shop [shopId]`, `/pvs balance`, `/pvs pay <player> <amount>`. `/pvs council …` exists only with the legacy pack.
 - **Legacy Switchyard** · the four-seat council mystery stays in `packs/legacy/switchyard.yaml`, with its campaigns in `packs/legacy/campaigns/`. Run it explicitly:
   `node dist/cli.js serve --pack ../packs/legacy/switchyard.yaml --campaign ../packs/legacy/campaigns/last-carriage.yaml --db data/yard.sqlite`
 
-Paths are relative to `story/gse`. The pack move, auto-enrol on join and case-scoped state are being implemented on this branch.
+Paths are relative to `story/gse`. Auto-enrol on join, case-scoped state, leads and NPC shopkeepers are implemented on this branch.
 
 ## Run the example
 
