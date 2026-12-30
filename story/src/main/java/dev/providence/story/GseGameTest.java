@@ -174,6 +174,8 @@ public final class GseGameTest {
 
                         h.assertTrue(ModList.get().isLoaded("providence"), "Original Providence missing");
                         h.assertTrue(ash.server.getCommands().getDispatcher().getRoot().getChild("pv").getChild("vote") != null, "Missing original vote");
+                        h.assertTrue(ash.server.getCommands().getDispatcher().getRoot().getChild("pv").getChild("leave") != null, "Original /pv leave missing");
+                        h.assertTrue(ash.server.getCommands().getDispatcher().getRoot().getChild("pvs").getChild("leave") == null, "/pvs leave must not be registered");
                         h.assertTrue(ws.advertisedCaps.contains("shop:sync_catalog"), "Shop capabilities must be present");
                         for (var player : List.of(ash, maya)) {
                             ash.server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "pvs join");

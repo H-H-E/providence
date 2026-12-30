@@ -458,7 +458,7 @@ public final class Providence {
         Runtime rt = active;
         if (rt == null) return;
         if (!rt.client.participates(player.getUUID().toString())) {
-            player.sendSystemMessage(Component.literal("Story is paused for you. Use /pvs join to re-enable."));
+            player.sendSystemMessage(Component.literal("Story is not active for you yet. Use /pvs join to enable it."));
             return;
         }
         if (!rt.client.isConnected()) {

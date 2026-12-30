@@ -50,16 +50,7 @@ final class Commands {
             rt.client.enroll(id);
             rt.client.sendEvent("player.join", id, p.getGameProfile().getName(),
                     rt.zones.zoneAt(p), null, List.of(), new JsonObject());
-            return reply(c.getSource(), "Story enabled again. Open your journal with J.");
-        }));
-        root.then(literal("leave").executes(c -> {
-            var p = c.getSource().getPlayerOrException();
-            var rt = current.get();
-            if (rt == null) return 0;
-            String id = p.getUUID().toString();
-            rt.client.sendEvent("player.leave", id, p.getGameProfile().getName(), null, null, List.of(), new JsonObject());
-            rt.client.withdraw(id);
-            return reply(c.getSource(), "Story paused for you. Use /pvs join to resume.");
+            return reply(c.getSource(), "Story enabled. Open your journal with J.");
         }));
 
         // Economy commands
