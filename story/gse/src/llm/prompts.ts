@@ -18,7 +18,7 @@ export interface MacroPromptContext {
   completedNodeIds: string[];
   worldFacts: Array<{ key: string; kind: string; value: unknown }>;
   npcs: NpcStateRow[];
-  players: PlayerThreadRow[];
+  players: Array<PlayerThreadRow & { companions?: string[] }>;
   chronicle: ChronicleRow[];
   capabilities: PromptCapability[];
   escalationDirective?: string;
@@ -42,6 +42,10 @@ export interface MicroPromptContext {
   offeredLeads?: Array<{ id: string; title: string }>;
   /** "empty" = confirmed no Pokémon; "unknown" = party never read from the game. */
   partyStatus?: "empty" | "nonempty" | "unknown";
+  /** Detected companions of the talking player who are currently nearby. */
+  companionsPresent?: Array<{ name: string; minutes: number }>;
+  /** Non-member allied helpers of the current case who are nearby. */
+  alliedHelpers?: Array<{ name: string }>;
 }
 
 export const DEFAULT_BASE_HUMANIZE_PROMPT = [
@@ -153,6 +157,8 @@ export function buildMacroMessages(ctx: MacroPromptContext): { system: string; u
     "- plotOutcomes: ONLY propose outcomes with agentSelectable:true when concrete evidence exists in worldFacts/recentChronicle/players; otherwise [].",
     "- chronicleEntry: optional 1-sentence factual log line; omit if nothing notable changed.",
     "- Prefer minimal, high-signal changes. On forced nodes with drift/escalation, nudge players via NPC agendas, hints, or world announcements.",
+    "- Emergent teamwork: players may team up on their own; treat players who keep travelling together as companions; let NPCs acknowledge pairs and offer shared work; never separate or force them; never require co-operation for a beat; never mention cases or mechanics.",
+    "- Never split, force, separate, lock or teleport players, and never alter player builds or containers; do not retry actions the guard skipped.",
     "Forbidden topics: " + (ctx.pack.bounds.canon.forbiddenTopics.join(", ") || "none"),
     "Tone rules: " + (ctx.pack.bounds.canon.toneRules.join("; ") || "stay grounded"),
   ].join("\n");
@@ -186,6 +192,7 @@ export function buildMacroMessages(ctx: MacroPromptContext): { system: string; u
       playerId: p.playerId,
       name: p.name,
       zoneId: p.zoneId,
+      companions: p.companions ?? [],
       badges: p.badges,
       party: p.party.map((m) => `${m.species} Lv${m.level}`),
       pokedexCaught: p.pokedexCaught,
@@ -232,6 +239,7 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
     "- stateDeltas: Always [] unless recording a new lasting fact with key \"emergent.<snake_case>\" (never bare keys like rift_activity, current_location, or met_professor, and never canon.*).",
     "- memoryNote: 1 short factual note of what happened this turn.",
     "- Keep your facts accurate to what You know and Talking to (never mix up your Pokémon with the player's). Do not offer to sell items unless you run a shop.",
+    "- Acknowledge companions and helpers naturally; never force, split, separate or teleport players, and never touch builds or containers.",
   ].join("\n");
 
   const lines: string[] = [];
@@ -298,6 +306,21 @@ export function buildMicroBaseMessages(ctx: MicroPromptContext): { system: strin
         .map((l) => `- ${l.title}`)
         .join("\n")}`,
     );
+  }
+
+  if (ctx.companionsPresent && ctx.companionsPresent.length > 0) {
+    lines.push(
+      `Companions present: ${ctx.companionsPresent
+        .map((c) => `${c.name} (~${c.minutes} min together)`)
+        .join(", ")}`,
+    );
+  }
+  if (ctx.alliedHelpers && ctx.alliedHelpers.length > 0) {
+    for (const helper of ctx.alliedHelpers) {
+      lines.push(
+        `Allied helper present: ${helper.name} (helping your group, not a member — do not give them objectives)`,
+      );
+    }
   }
 
   if (ctx.inputKind === "interact") {

@@ -240,6 +240,7 @@ export const CORE_CAPABILITIES: CapabilityDescriptor[] = [
       storyTitle: "string",
       act: "number",
       objectives: "array",
+      done: "array",
       milestones: "array<string>",
       chronicle: "array<string>",
       npcs: "array",

@@ -77,6 +77,32 @@ export interface CaseRow {
   closedAt: number | null;
 }
 
+export interface CaseDoneRow {
+  caseId: string;
+  seq: number;
+  kind: string;
+  title: string;
+  description: string | null;
+  createdAt: number;
+}
+
+export interface CompanionshipRow {
+  adapterWorldId: string;
+  playerA: string;
+  playerB: string;
+  seconds: number;
+  lastSeenAt: number | null;
+  nearUntil: number;
+  near: boolean;
+}
+
+export interface CaseNpcZoneRow {
+  caseId: string;
+  actorId: string;
+  zoneId: string;
+  updatedAt: number;
+}
+
 export interface NpcMemoryRow {
   id: number;
   npcId: string;
@@ -245,6 +271,34 @@ export class GseDatabase {
         count INTEGER NOT NULL DEFAULT 0,
         last_at INTEGER,
         PRIMARY KEY (scope_key, binding_key)
+      );
+
+      CREATE TABLE IF NOT EXISTS case_done_v1 (
+        case_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (case_id, seq)
+      );
+
+      CREATE TABLE IF NOT EXISTS companionship_v1 (
+        adapter_world_id TEXT NOT NULL,
+        player_a TEXT NOT NULL,
+        player_b TEXT NOT NULL,
+        seconds REAL NOT NULL DEFAULT 0,
+        last_seen_at INTEGER,
+        near_until INTEGER,
+        PRIMARY KEY (adapter_world_id, player_a, player_b)
+      );
+
+      CREATE TABLE IF NOT EXISTS case_npc_zone_v1 (
+        case_id TEXT NOT NULL,
+        actor_id TEXT NOT NULL,
+        zone_id TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (case_id, actor_id)
       );
     `);
     this.ensurePlayerColumns();
@@ -423,6 +477,153 @@ export class GseDatabase {
   listCaseMembers(caseId: string): string[] {
     const rows = this.db.prepare("SELECT player_id FROM case_members_v1 WHERE case_id = ? ORDER BY joined_at, player_id").all(caseId) as Array<Record<string, unknown>>;
     return rows.map((r) => String(r.player_id));
+  }
+
+  // --- Case Done / To-do journal (additive mode) ---
+  private rowToCaseDone(row: Record<string, unknown>): CaseDoneRow {
+    return {
+      caseId: String(row.case_id),
+      seq: Number(row.seq),
+      kind: String(row.kind),
+      title: String(row.title),
+      description: row.description !== null && row.description !== undefined ? String(row.description) : null,
+      createdAt: Number(row.created_at),
+    };
+  }
+
+  /** Appends a done entry if an identical (kind, title, description) entry does not already exist for the case. */
+  addCaseDone(
+    caseId: string,
+    kind: string,
+    title: string,
+    description: string | null = null,
+    at = Date.now(),
+  ): CaseDoneRow {
+    const existing = this.db.prepare(`
+      SELECT * FROM case_done_v1
+      WHERE case_id = ? AND kind = ? AND title = ? AND COALESCE(description, '') = COALESCE(?, '')
+      ORDER BY seq LIMIT 1
+    `).get(caseId, kind, title, description) as Record<string, unknown> | undefined;
+    if (existing) return this.rowToCaseDone(existing);
+    const nextRow = this.db.prepare(
+      "SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq FROM case_done_v1 WHERE case_id = ?",
+    ).get(caseId) as Record<string, unknown> | undefined;
+    const seq = Number(nextRow?.next_seq ?? 1);
+    this.db.prepare(`
+      INSERT INTO case_done_v1 (case_id, seq, kind, title, description, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(caseId, seq, kind, title, description, at);
+    return { caseId, seq, kind, title, description, createdAt: at };
+  }
+
+  listCaseDone(caseId: string): CaseDoneRow[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM case_done_v1 WHERE case_id = ? ORDER BY seq",
+    ).all(caseId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.rowToCaseDone(r));
+  }
+
+  // --- Companionship ledger ---
+  bumpCompanionship(
+    adapterWorldId: string,
+    a: string,
+    b: string,
+    windowSec: number,
+    now: number,
+  ): void {
+    if (!adapterWorldId || !a || !b || a === b) return;
+    const [playerA, playerB] = a < b ? [a, b] : [b, a];
+    const seconds = Number.isFinite(windowSec) && windowSec > 0 ? windowSec : 0;
+    const nearUntil = now + Math.max(0, seconds) * 1000;
+    const existing = this.db.prepare(`
+      SELECT * FROM companionship_v1 WHERE adapter_world_id = ? AND player_a = ? AND player_b = ?
+    `).get(adapterWorldId, playerA, playerB) as Record<string, unknown> | undefined;
+    if (existing) {
+      const prevSeconds = Number(existing.seconds ?? 0);
+      const prevNear = Number(existing.near_until ?? 0);
+      this.db.prepare(`
+        UPDATE companionship_v1
+        SET seconds = ?, last_seen_at = ?, near_until = ?
+        WHERE adapter_world_id = ? AND player_a = ? AND player_b = ?
+      `).run(prevSeconds + seconds, now, Math.max(prevNear, nearUntil), adapterWorldId, playerA, playerB);
+    } else {
+      this.db.prepare(`
+        INSERT INTO companionship_v1 (adapter_world_id, player_a, player_b, seconds, last_seen_at, near_until)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(adapterWorldId, playerA, playerB, seconds, now, nearUntil);
+    }
+  }
+
+  getCompanionship(
+    adapterWorldId: string,
+    a: string,
+    b: string,
+    now = Date.now(),
+  ): CompanionshipRow | null {
+    if (!adapterWorldId || !a || !b || a === b) return null;
+    const [playerA, playerB] = a < b ? [a, b] : [b, a];
+    const row = this.db.prepare(`
+      SELECT * FROM companionship_v1 WHERE adapter_world_id = ? AND player_a = ? AND player_b = ?
+    `).get(adapterWorldId, playerA, playerB) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    const lastSeenAt = row.last_seen_at !== null && row.last_seen_at !== undefined ? Number(row.last_seen_at) : null;
+    const nearUntil = Number(row.near_until ?? 0);
+    const stale = lastSeenAt === null || now - lastSeenAt > 30 * 60 * 1000;
+    return {
+      adapterWorldId,
+      playerA,
+      playerB,
+      seconds: stale ? 0 : Number(row.seconds ?? 0),
+      lastSeenAt,
+      nearUntil,
+      near: !stale && nearUntil >= now,
+    };
+  }
+
+  listCompanions(
+    adapterWorldId: string,
+    playerId: string,
+    now = Date.now(),
+    thresholdSec = 180,
+  ): Array<{ playerId: string; seconds: number; near: boolean; lastSeenAt: number; nearUntil: number }> {
+    const rows = this.db.prepare(`
+      SELECT * FROM companionship_v1
+      WHERE adapter_world_id = ? AND (player_a = ? OR player_b = ?)
+    `).all(adapterWorldId, playerId, playerId) as Array<Record<string, unknown>>;
+    const out: Array<{ playerId: string; seconds: number; near: boolean; lastSeenAt: number; nearUntil: number }> = [];
+    for (const row of rows) {
+      const lastSeenAt = row.last_seen_at !== null && row.last_seen_at !== undefined ? Number(row.last_seen_at) : null;
+      if (lastSeenAt === null || now - lastSeenAt > 30 * 60 * 1000) continue;
+      const seconds = Number(row.seconds ?? 0);
+      if (seconds < thresholdSec) continue;
+      const other = String(row.player_a) === playerId ? String(row.player_b) : String(row.player_a);
+      const nearUntil = Number(row.near_until ?? 0);
+      out.push({ playerId: other, seconds, near: nearUntil >= now, lastSeenAt, nearUntil });
+    }
+    return out.sort((x, y) => y.seconds - x.seconds);
+  }
+
+  // --- Case NPC/zone bindings (guardrail conflict detection) ---
+  upsertCaseNpcZone(caseId: string, actorId: string, zoneId: string, at = Date.now()): void {
+    this.db.prepare(`
+      INSERT INTO case_npc_zone_v1 (case_id, actor_id, zone_id, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(case_id, actor_id) DO UPDATE SET
+        zone_id = excluded.zone_id,
+        updated_at = excluded.updated_at
+    `).run(caseId, actorId, zoneId, at);
+  }
+
+  listCaseNpcZones(caseId: string): CaseNpcZoneRow[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM case_npc_zone_v1 WHERE case_id = ? ORDER BY actor_id",
+    ).all(caseId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      caseId: String(r.case_id),
+      actorId: String(r.actor_id),
+      zoneId: String(r.zone_id),
+      updatedAt: Number(r.updated_at),
+    }));
   }
 
   // --- Fact Ledger ---

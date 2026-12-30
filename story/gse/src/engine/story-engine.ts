@@ -15,6 +15,20 @@ import { compileMapConfig, compileShopsConfig } from "../tools/map-tools.js";
 
 export type CommandSink = (cmd: CommandMessage) => void;
 
+const WORLD_MUTATING_OPS = new Set([
+  "core:npc_spawn",
+  "core:npc_assign_zone",
+  "core:npc_despawn",
+  "core:map_apply_settings",
+  "core:world_announce",
+  "shop:set_discount",
+]);
+
+interface TransitionOptions {
+  ally?: boolean;
+  nearbyPlayerIds?: string[];
+}
+
 export interface EngineAuditEntry {
   timestamp: number;
   source: "deterministic" | "macro" | "micro" | "guard";
@@ -207,6 +221,8 @@ export class StoryEngine {
   private readonly zoneMap: Map<string, StoryPack["zones"][number]>;
   private readonly sinks = new Set<CommandSink>();
   private readonly npcTurnTails = new Map<string, Promise<void>>();
+  private readonly activity = new Map<string, { zoneId: string | null; at: number }>();
+  private readonly worldOpTimes = new Map<string, number[]>();
   private worldId = "default";
   private macroInFlight = false;
   private lastMacroPromise: Promise<void> | null = null;
@@ -423,10 +439,11 @@ export class StoryEngine {
     return created;
   }
 
-  private predicateCtx(playerId?: string, caseId?: string): PredicateContext {
+  private predicateCtx(playerId?: string, caseId?: string, options: TransitionOptions = {}): PredicateContext {
     const w = this.getWorldState(caseId);
     const completed = new Set(w.completedNodeIds);
     const worldScope = this.worldScope(caseId);
+    const allyMode = Boolean(options.ally) && this.isAdditive();
     return {
       playerId,
       getFact: (scope, key, pid) => {
@@ -435,7 +452,9 @@ export class StoryEngine {
           return this.db.getFact(worldScope, key)?.value;
         }
         if (!pid) return undefined;
-        return this.db.getFact(this.playerScope(caseId, pid), key)?.value;
+        // Player-scope facts for an allied helper read their ambient (uncased) scope.
+        const scopeKey = allyMode ? this.playerScope(undefined, pid) : this.playerScope(caseId, pid);
+        return this.db.getFact(scopeKey, key)?.value;
       },
       isNodeCompleted: (id) => completed.has(id),
       playerHasTag: (pid, tag) => {
@@ -446,14 +465,221 @@ export class StoryEngine {
       countPlayersWithTag: (tag) => {
         if (this.isAdditive()) {
           if (!caseId) return 0;
-          return this.db
+          const membersWithTag = this.db
             .listCaseMembers(caseId)
             .map((id) => this.db.getPlayer(id))
             .filter((p): p is PlayerThreadRow => Boolean(p?.tags.includes(tag))).length;
+          const nearbyOverride =
+            allyMode && playerId
+              ? { playerId, nearbyPlayerIds: options.nearbyPlayerIds ?? [] }
+              : undefined;
+          const alliesWithTag = this.alliedHelpersOfCase(caseId, Date.now(), nearbyOverride)
+            .map((ally) => this.db.getPlayer(ally.playerId))
+            .filter((p): p is PlayerThreadRow => Boolean(p?.tags.includes(tag))).length;
+          return membersWithTag + alliesWithTag;
         }
         return this.db.listPlayers().filter((p) => p.tags.includes(tag)).length;
       },
     };
+  }
+
+  // --- Companionship / allied helpers ---
+  companionsOf(playerId: string): Array<{ playerId: string; name: string; seconds: number; near: boolean }> {
+    const now = Date.now();
+    return this.db
+      .listCompanions(this.worldId, playerId, now)
+      .slice(0, 5)
+      .map((c) => ({
+        playerId: c.playerId,
+        name: this.db.getPlayer(c.playerId)?.name ?? c.playerId.slice(0, 8),
+        seconds: c.seconds,
+        near: c.near,
+      }));
+  }
+
+  isCompanion(a: string, b: string): boolean {
+    const row = this.db.getCompanionship(this.worldId, a, b, Date.now());
+    return Boolean(row && row.seconds >= 180);
+  }
+
+  isNear(a: string, b: string, at = Date.now()): boolean {
+    const row = this.db.getCompanionship(this.worldId, a, b, at);
+    return Boolean(row?.near);
+  }
+
+  alliedHelpersOfCase(
+    caseId: string,
+    at = Date.now(),
+    nearbyOverride?: { playerId: string; nearbyPlayerIds: string[] },
+  ): Array<{ playerId: string; name: string; seconds: number; near: boolean }> {
+    const caseRow = this.db.getCase(caseId);
+    if (!caseRow || caseRow.closedAt !== null) return [];
+    const members = this.db.listCaseMembers(caseId);
+    const memberSet = new Set(members);
+    const found = new Map<string, { playerId: string; name: string; seconds: number; near: boolean }>();
+    for (const memberId of members) {
+      for (const comp of this.db.listCompanions(this.worldId, memberId, at)) {
+        const other = comp.playerId;
+        if (memberSet.has(other)) continue;
+        if (this.db.findOpenCaseForPlayer(this.worldId, other)) continue;
+        let near = comp.near;
+        if (
+          !near &&
+          nearbyOverride &&
+          nearbyOverride.playerId === other &&
+          nearbyOverride.nearbyPlayerIds.includes(memberId)
+        ) {
+          near = true;
+        }
+        if (!near) continue;
+        const prev = found.get(other);
+        if (!prev || comp.seconds > prev.seconds) {
+          found.set(other, {
+            playerId: other,
+            name: this.db.getPlayer(other)?.name ?? other.slice(0, 8),
+            seconds: comp.seconds,
+            near: true,
+          });
+        }
+      }
+    }
+    return [...found.values()].sort((a, b) => b.seconds - a.seconds);
+  }
+
+  // --- Additive world-op guardrails ---
+  private emergentBounds(): { activeWindowSec: number; maxWorldOpsPerMinute: number; conflictGuard: boolean } {
+    const e = this.pack.bounds.emergent;
+    return {
+      activeWindowSec: e?.activeWindowSec ?? 120,
+      maxWorldOpsPerMinute: e?.maxWorldOpsPerMinute ?? 6,
+      conflictGuard: e?.conflictGuard ?? true,
+    };
+  }
+
+  private activePlayerInZone(zoneId: string, now: number): boolean {
+    const { activeWindowSec } = this.emergentBounds();
+    for (const activity of this.activity.values()) {
+      if (now - activity.at <= activeWindowSec * 1000 && activity.zoneId === zoneId) return true;
+    }
+    return false;
+  }
+
+  private activeCaseMemberInZone(caseId: string, zoneId: string, now: number): boolean {
+    const { activeWindowSec } = this.emergentBounds();
+    const members = new Set(this.db.listCaseMembers(caseId));
+    for (const [playerId, activity] of this.activity) {
+      if (!members.has(playerId)) continue;
+      if (now - activity.at <= activeWindowSec * 1000 && activity.zoneId === zoneId) return true;
+    }
+    return false;
+  }
+
+  private anyActivePlayer(now: number): boolean {
+    const { activeWindowSec } = this.emergentBounds();
+    for (const activity of this.activity.values()) {
+      if (now - activity.at <= activeWindowSec * 1000) return true;
+    }
+    return false;
+  }
+
+  private findNpcZoneConflict(
+    caseId: string | undefined,
+    actorId: string,
+    zoneId: string,
+    now: number,
+  ): { caseId: string; zoneId: string } | null {
+    for (const otherCase of this.db.listOpenCasesForWorld(this.worldId)) {
+      if (otherCase.caseId === caseId) continue;
+      for (const binding of this.db.listCaseNpcZones(otherCase.caseId)) {
+        if (binding.actorId !== actorId || binding.zoneId === zoneId) continue;
+        if (this.activeCaseMemberInZone(otherCase.caseId, binding.zoneId, now)) {
+          return { caseId: otherCase.caseId, zoneId: binding.zoneId };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Guardrails for world-mutating outputs in additive mode. Returns true when the
+   * op may be emitted; every skip is audited and never throws.
+   */
+  private screenWorldOp(
+    capability: string,
+    params: Record<string, unknown>,
+    caseId?: string,
+  ): boolean {
+    if (!this.isAdditive() || !WORLD_MUTATING_OPS.has(capability)) return true;
+    const now = Date.now();
+    const bounds = this.emergentBounds();
+    const actorId = typeof params.actorId === "string" ? params.actorId : undefined;
+    const label = actorId ? `${capability} (${actorId})` : capability;
+    const deny = (summary: string): false => {
+      this.audit({ timestamp: now, source: "guard", summary });
+      return false;
+    };
+
+    if (capability === "core:world_announce") {
+      return deny(`Guardrail skip: core:world_announce blocked in additive mode`);
+    }
+
+    if (capability === "core:map_apply_settings") {
+      if (this.anyActivePlayer(now)) {
+        return deny(`Guardrail skip: core:map_apply_settings suppressed — active player present`);
+      }
+    } else if (capability !== "shop:set_discount") {
+      const zones = new Set<string>();
+      const paramsZone = typeof params.zoneId === "string" && params.zoneId ? params.zoneId : undefined;
+      if ((capability === "core:npc_spawn" || capability === "core:npc_assign_zone") && paramsZone) {
+        zones.add(paramsZone);
+      }
+      if ((capability === "core:npc_despawn" || capability === "core:npc_assign_zone") && actorId) {
+        const npcState = this.db.getNpc(this.npcKey(caseId, actorId));
+        if (npcState?.zoneId) zones.add(npcState.zoneId);
+      }
+      if (capability === "core:npc_despawn" && paramsZone) zones.add(paramsZone);
+      for (const zoneId of zones) {
+        if (this.activePlayerInZone(zoneId, now)) {
+          return deny(`Guardrail skip: ${label} suppressed — active player in zone ${zoneId}`);
+        }
+      }
+    }
+
+    const caseKey = caseId ?? "ambient";
+    const recent = (this.worldOpTimes.get(caseKey) ?? []).filter((t) => now - t < 60_000);
+    this.worldOpTimes.set(caseKey, recent);
+    if (recent.length >= bounds.maxWorldOpsPerMinute) {
+      return deny(
+        `Guardrail skip: ${label} rate cap (${bounds.maxWorldOpsPerMinute}/min) reached for case ${caseKey}`,
+      );
+    }
+
+    const paramsZone = typeof params.zoneId === "string" && params.zoneId ? params.zoneId : undefined;
+    if (
+      bounds.conflictGuard &&
+      (capability === "core:npc_spawn" || capability === "core:npc_assign_zone") &&
+      actorId &&
+      paramsZone
+    ) {
+      const conflict = this.findNpcZoneConflict(caseId, actorId, paramsZone, now);
+      if (conflict) {
+        return deny(
+          `Guardrail skip: ${label} zone conflict — ${actorId} bound to ${conflict.zoneId} in case ${conflict.caseId} with active player`,
+        );
+      }
+    }
+
+    recent.push(now);
+    this.worldOpTimes.set(caseKey, recent);
+    if (
+      (capability === "core:npc_spawn" || capability === "core:npc_assign_zone") &&
+      actorId &&
+      paramsZone &&
+      caseId
+    ) {
+      this.db.upsertCaseNpcZone(caseId, actorId, paramsZone, now);
+    }
+    return true;
   }
 
   private applyStateDeltas(deltas: StateDelta[], playerId?: string, caseId?: string): void {
@@ -484,9 +710,15 @@ export class StoryEngine {
     }
   }
 
-  private executeStaticActions(actions: ActionSpec[], actorPlayerId?: string, caseId?: string): void {
+  private executeStaticActions(
+    actions: ActionSpec[],
+    actorPlayerId?: string,
+    caseId?: string,
+    options: { allyActor?: boolean } = {},
+  ): void {
     for (const action of actions) {
       if (!this.capabilities.isActive(action.capability)) continue;
+      if (!this.screenWorldOp(action.capability, action.params, caseId)) continue;
       if (action.target === "all_players") {
         if (this.isAdditive()) {
           const ids = caseId ? this.db.listCaseMembers(caseId) : [];
@@ -503,8 +735,19 @@ export class StoryEngine {
             this.emit(action.capability, { ...action.params, playerId: p.playerId });
           }
         }
-      } else if (action.target === "actor" && actorPlayerId) {
-        this.emit(action.capability, { ...action.params, playerId: actorPlayerId });
+      } else if (action.target === "actor" && (actorPlayerId || options.allyActor)) {
+        if (options.allyActor && this.isAdditive() && caseId) {
+          const members = this.db.listCaseMembers(caseId);
+          if (WORLD_MUTATING_OPS.has(action.capability)) {
+            if (members.length > 0) this.emit(action.capability, { ...action.params });
+          } else {
+            for (const id of members) {
+              this.emit(action.capability, { ...action.params, playerId: id });
+            }
+          }
+          continue;
+        }
+        if (actorPlayerId) this.emit(action.capability, { ...action.params, playerId: actorPlayerId });
       } else {
         this.emit(action.capability, { ...action.params });
       }
@@ -718,28 +961,44 @@ export class StoryEngine {
       this.seedPlayerDeclaredFacts(caseId, player.playerId);
       this.activateLeadNode(caseId, lead);
     } else {
-      const shared = this.db.findOpenCaseByLead(this.worldId, lead.id);
-      if (shared) {
-        caseId = shared.caseId;
+      // D13: a lone player accepting any lead joins a companion's open case when one exists.
+      const companionCases = this.companionsOf(player.playerId)
+        .map((comp) => {
+          const compCase = this.db.findOpenCaseForPlayer(this.worldId, comp.playerId);
+          return compCase ? { compCase, seconds: comp.seconds } : null;
+        })
+        .filter((entry): entry is { compCase: CaseRow; seconds: number } => Boolean(entry))
+        .sort((a, b) => b.seconds - a.seconds || a.compCase.createdAt - b.compCase.createdAt);
+      const companionCase = companionCases[0]?.compCase;
+      if (companionCase) {
+        caseId = companionCase.caseId;
         this.db.addCaseMember(caseId, player.playerId);
         this.seedPlayerDeclaredFacts(caseId, player.playerId);
         this.activateLeadNode(caseId, lead);
       } else {
-        caseId = randomUUID();
-        const node = this.nodeMap.get(lead.nodeId);
-        const now = Date.now();
-        this.db.transaction(() => {
-          this.db.createCase({
-            caseId,
-            adapterWorldId: this.worldId,
-            leadId: lead.id,
-            title: lead.title,
-            createdAt: now,
-            closedAt: null,
+        const shared = this.db.findOpenCaseByLead(this.worldId, lead.id);
+        if (shared) {
+          caseId = shared.caseId;
+          this.db.addCaseMember(caseId, player.playerId);
+          this.seedPlayerDeclaredFacts(caseId, player.playerId);
+          this.activateLeadNode(caseId, lead);
+        } else {
+          caseId = randomUUID();
+          const node = this.nodeMap.get(lead.nodeId);
+          const now = Date.now();
+          this.db.transaction(() => {
+            this.db.createCase({
+              caseId,
+              adapterWorldId: this.worldId,
+              leadId: lead.id,
+              title: lead.title,
+              createdAt: now,
+              closedAt: null,
+            });
+            this.db.addCaseMember(caseId, player.playerId, now);
+            this.seedCaseState(caseId, player.playerId, node, lead);
           });
-          this.db.addCaseMember(caseId, player.playerId, now);
-          this.seedCaseState(caseId, player.playerId, node, lead);
-        });
+        }
       }
     }
     if (actorId) {
@@ -876,8 +1135,70 @@ export class StoryEngine {
     }
   }
 
+  /** Proximity pings update the companionship ledger and never resolve a player. */
+  private recordProximity(event: EventMessage): void {
+    const rawPairs = Array.isArray(event.payload.pairs) ? event.payload.pairs : [];
+    const rawWindow = typeof event.payload.windowSec === "number"
+      ? event.payload.windowSec
+      : Number(event.payload.windowSec);
+    const windowSec = Number.isFinite(rawWindow) && rawWindow > 0
+      ? Math.min(60, Math.max(1, rawWindow))
+      : 10;
+    const at = Number.isFinite(event.timestamp) ? event.timestamp : Date.now();
+    for (const pair of rawPairs) {
+      if (!Array.isArray(pair) || pair.length < 2) continue;
+      const a = typeof pair[0] === "string" ? pair[0].trim() : "";
+      const b = typeof pair[1] === "string" ? pair[1].trim() : "";
+      if (!a || !b || a === b) continue;
+      this.db.bumpCompanionship(this.worldId, a, b, windowSec, at);
+    }
+  }
+
+  /** D15: track per-player recent activity {zoneId, at} from every event carrying a playerId. */
+  private notePlayerActivity(event: EventMessage): void {
+    if (!event.playerId) return;
+    const at = Number.isFinite(event.timestamp) ? event.timestamp : Date.now();
+    const payloadZone = typeof event.payload.zoneId === "string" ? event.payload.zoneId : undefined;
+    const explicitZone = typeof event.zoneId === "string" && event.zoneId ? event.zoneId : payloadZone;
+    const zoneId =
+      explicitZone ||
+      this.db.getPlayer(event.playerId)?.zoneId ||
+      this.activity.get(event.playerId)?.zoneId ||
+      null;
+    this.activity.set(event.playerId, { zoneId, at });
+  }
+
+  /** D14: non-member allies trigger transitions for the allied cases they are helping. */
+  private evaluateAlliedCases(event: EventMessage): void {
+    if (!this.isAdditive()) return;
+    const playerId = event.playerId;
+    if (!playerId) return;
+    if (!this.db.getPlayer(playerId)) return;
+    if (this.db.findOpenCaseForPlayer(this.worldId, playerId)) return;
+    const now = Date.now();
+    const nearbyOverride = { playerId, nearbyPlayerIds: event.nearbyPlayerIds ?? [] };
+    for (const openCase of this.db.listOpenCasesForWorld(this.worldId)) {
+      const allies = this.alliedHelpersOfCase(openCase.caseId, now, nearbyOverride);
+      if (!allies.some((ally) => ally.playerId === playerId)) continue;
+      this.runTransitions(playerId, openCase.caseId, {
+        ally: true,
+        nearbyPlayerIds: event.nearbyPlayerIds ?? [],
+      });
+    }
+  }
+
   /** Main event handler: deterministic rules run first; LLMs are invoked only when needed. */
   async handleEvent(event: EventMessage): Promise<void> {
+    if (event.eventType === "core:proximity") {
+      this.recordProximity(event);
+      return;
+    }
+    this.notePlayerActivity(event);
+    await this.handleGameEvent(event);
+    this.evaluateAlliedCases(event);
+  }
+
+  private async handleGameEvent(event: EventMessage): Promise<void> {
     const player = event.playerId ? this.ensurePlayer(event.playerId, event.playerName) : undefined;
     const caseId = this.isAdditive() ? this.currentCaseId(player?.playerId) : undefined;
     const w = this.getWorldState(caseId);
@@ -1347,6 +1668,14 @@ export class StoryEngine {
         capabilities: this.capabilities.promptCatalog(),
         relationship,
         offeredLeads: offeredLeads.map((l) => ({ id: l.id, title: l.title })),
+        companionsPresent: this.companionsOf(player.playerId)
+          .filter((c) => c.near)
+          .map((c) => ({ name: c.name, minutes: Math.max(1, Math.round(c.seconds / 60)) })),
+        alliedHelpers: caseId
+          ? this.alliedHelpersOfCase(caseId)
+              .filter((ally) => ally.playerId !== player.playerId)
+              .map((ally) => ({ name: ally.name }))
+          : [],
       };
       const { output: draft, source } = await this.llm.runMicro(microContext);
 
@@ -1448,6 +1777,7 @@ export class StoryEngine {
         if (!params.playerId && (cmd.capability.includes("player") || cmd.capability.includes("heal") || cmd.capability.includes("give") || cmd.capability.includes("battle") || cmd.capability.includes("item") || cmd.capability.includes("currency") || cmd.capability.includes("balance"))) {
           params.playerId = player.playerId;
         }
+        if (!this.screenWorldOp(cmd.capability, params, caseId)) continue;
         this.emit(cmd.capability, params);
       }
 
@@ -1482,11 +1812,20 @@ export class StoryEngine {
       ? (caseId ?? (playerId ? this.currentCaseId(playerId) : undefined))
       : undefined;
     if (this.isAdditive() && !effectiveCaseId) return [];
+    return this.runTransitions(playerId, effectiveCaseId, {});
+  }
+
+  private runTransitions(
+    playerId: string | undefined,
+    effectiveCaseId: string | undefined,
+    options: TransitionOptions,
+  ): string[] {
+    if (this.isAdditive() && !effectiveCaseId) return [];
     const transitioned: string[] = [];
     let guard = 0;
     while (guard++ < 8) {
       const w = this.getWorldState(effectiveCaseId);
-      const ctx = this.predicateCtx(playerId, effectiveCaseId);
+      const ctx = this.predicateCtx(playerId, effectiveCaseId, options);
       let advanced = false;
 
       for (const nodeId of [...w.activeNodeIds]) {
@@ -1495,7 +1834,7 @@ export class StoryEngine {
         const matched = node.outcomes.find((o) =>
           o.condition && evaluatePredicate(o.condition, ctx));
         if (matched && !this.endingLocked(matched, effectiveCaseId)) {
-          this.completeOutcome(node, matched, playerId, effectiveCaseId);
+          this.completeOutcome(node, matched, playerId, effectiveCaseId, { ally: options.ally });
           transitioned.push(`${node.id}:${matched.id}`);
           advanced = true;
           break;
@@ -1514,10 +1853,17 @@ export class StoryEngine {
     return locked;
   }
 
-  completeOutcome(node: PlotNode, outcome: OutcomeSpec, playerId?: string, caseId?: string): void {
+  completeOutcome(
+    node: PlotNode,
+    outcome: OutcomeSpec,
+    playerId?: string,
+    caseId?: string,
+    options: { ally?: boolean } = {},
+  ): void {
     // Both automatic predicates and director proposals converge here.
     const effectiveCaseId = this.isAdditive() ? (caseId ?? this.currentCaseId(playerId)) : undefined;
     if (this.endingLocked(outcome, effectiveCaseId)) return;
+    const allyTrigger = Boolean(options.ally) && this.isAdditive() && Boolean(effectiveCaseId);
     const w = this.getWorldState(effectiveCaseId);
     const nextActive = w.activeNodeIds.filter((id) => id !== node.id);
     const completed = w.completedNodeIds.includes(node.id)
@@ -1548,7 +1894,31 @@ export class StoryEngine {
       : this.db.listPlayers().map((p) => p.playerId);
 
     this.db.transaction(() => {
-      this.applyStateDeltas(outcome.stateDeltas, playerId, effectiveCaseId);
+      if (allyTrigger && effectiveCaseId) {
+        const worldDeltas = outcome.stateDeltas.filter((d) => d.scope !== "player");
+        const playerDeltas = outcome.stateDeltas.filter((d) => d.scope === "player");
+        if (worldDeltas.length > 0) this.applyStateDeltas(worldDeltas, undefined, effectiveCaseId);
+        // Allies are not members: player-scope effects land on the case's members.
+        if (playerDeltas.length > 0) {
+          for (const memberId of this.db.listCaseMembers(effectiveCaseId)) {
+            this.applyStateDeltas(playerDeltas, memberId, effectiveCaseId);
+          }
+        }
+      } else {
+        this.applyStateDeltas(outcome.stateDeltas, playerId, effectiveCaseId);
+      }
+      if (this.isAdditive() && effectiveCaseId) {
+        const doneAt = Date.now();
+        const caseRow = this.db.getCase(effectiveCaseId);
+        for (const objective of node.objectives) {
+          this.db.addCaseDone(effectiveCaseId, "objective", objective.title, objective.description, doneAt);
+        }
+        if (node.objectives.length === 0 && caseRow?.leadId) {
+          const lead = this.pack.leads.find((l) => l.id === caseRow.leadId);
+          if (lead) this.db.addCaseDone(effectiveCaseId, "objective", lead.title, lead.description, doneAt);
+        }
+        this.db.addCaseDone(effectiveCaseId, "beat", outcome.label, outcome.summaryTemplate, doneAt);
+      }
       this.db.upsertWorld({
         ...w,
         act: maxAct,
@@ -1562,7 +1932,7 @@ export class StoryEngine {
         outcome.summaryTemplate,
         ["plot", node.id, outcome.id],
         node.id,
-        playerId ? [playerId] : [],
+        allyTrigger ? [] : (playerId ? [playerId] : []),
         effectiveCaseId ?? null,
       );
     });
@@ -1573,9 +1943,9 @@ export class StoryEngine {
       summary: `Plot transition ${node.id} --(${outcome.id})--> [${outcome.nextNodeIds.join(", ")}]`,
     });
 
-    this.executeStaticActions(outcome.actions, playerId, effectiveCaseId);
+    this.executeStaticActions(outcome.actions, playerId, effectiveCaseId, { allyActor: allyTrigger });
     for (const nextNode of newlyEntered) {
-      this.executeStaticActions(nextNode.entryActions, playerId, effectiveCaseId);
+      this.executeStaticActions(nextNode.entryActions, playerId, effectiveCaseId, { allyActor: allyTrigger });
       if (!this.isAdditive() && nextNode.objectives[0] && this.capabilities.isActive("core:objective_notify")) {
         for (const p of this.db.listPlayers()) {
           this.emit("core:objective_notify", {
@@ -1723,7 +2093,10 @@ export class StoryEngine {
         completedNodeIds: w.completedNodeIds,
         worldFacts: worldFacts.filter(f => typeof f.value === "number" || typeof f.value === "boolean"),
         npcs: npcs.map(n => ({ ...n, relationships: {} })),
-        players: players.map((p, i) => aliasPlayer(p, "traveller_" + i)),
+        players: players.map((p, i) => {
+          const companions = this.companionsOf(p.playerId).map((c) => c.name);
+          return { ...aliasPlayer(p, "traveller_" + i), companions };
+        }),
         chronicle: [],
         capabilities: this.capabilities.promptCatalog(),
         escalationDirective,
@@ -1748,13 +2121,18 @@ export class StoryEngine {
           if (upd.agenda) npc.agenda = upd.agenda;
           if (upd.mood) npc.mood = upd.mood;
           if (upd.zoneId && this.zoneMap.has(upd.zoneId)) {
-            npc.zoneId = upd.zoneId;
+            const assignParams = {
+              actorId: upd.npcId,
+              zoneId: upd.zoneId,
+              movementMode: upd.movementMode ?? npc.movementMode,
+            };
             if (this.capabilities.isActive("core:npc_assign_zone")) {
-              this.emit("core:npc_assign_zone", {
-                actorId: upd.npcId,
-                zoneId: upd.zoneId,
-                movementMode: upd.movementMode ?? npc.movementMode,
-              });
+              if (this.screenWorldOp("core:npc_assign_zone", assignParams, effectiveCaseId)) {
+                npc.zoneId = upd.zoneId;
+                this.emit("core:npc_assign_zone", assignParams);
+              }
+            } else {
+              npc.zoneId = upd.zoneId;
             }
           }
           if (upd.movementMode) npc.movementMode = upd.movementMode;
@@ -1771,7 +2149,7 @@ export class StoryEngine {
       });
 
       for (const cmd of guarded.approvedCommands) {
-        if (this.isAdditive() && cmd.capability === "core:world_announce") continue;
+        if (!this.screenWorldOp(cmd.capability, cmd.params, effectiveCaseId)) continue;
         this.emit(cmd.capability, cmd.params);
       }
 
@@ -1847,6 +2225,11 @@ export class StoryEngine {
           act: w.act,
           activeNodeIds: w.activeNodeIds,
           objectives,
+          done: this.db.listCaseDone(effectiveCaseId).map((row) => ({
+            kind: row.kind,
+            title: row.title,
+            description: row.description ?? "",
+          })),
           milestones: player.badges,
           chronicle,
           npcs,
@@ -1859,6 +2242,7 @@ export class StoryEngine {
         act: this.getWorldState().act,
         activeNodeIds: [],
         objectives: [],
+        done: [],
         milestones: player.badges,
         chronicle: [],
         npcs: this.journalNpcs(this.ambientNpcStates(), playerId),
@@ -1890,6 +2274,7 @@ export class StoryEngine {
       act: w.act,
       activeNodeIds: w.activeNodeIds,
       objectives,
+      done: [],
       milestones: player.badges,
       chronicle,
       npcs,

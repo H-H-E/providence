@@ -140,6 +140,12 @@ export const BoundsSchema = z.object({
     avoidPhrases: z.array(z.string().min(1)).default([]),
     maxSentences: z.number().int().min(1).max(6).default(3),
   }).optional(),
+  /** Additive-mode world-op guardrails (proximity suppression, rate cap, conflict guard). */
+  emergent: z.object({
+    activeWindowSec: z.number().int().min(0).default(120),
+    maxWorldOpsPerMinute: z.number().int().min(0).default(6),
+    conflictGuard: z.boolean().default(true),
+  }).optional(),
 });
 export type Bounds = z.infer<typeof BoundsSchema>;
 
