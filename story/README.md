@@ -30,6 +30,18 @@ node dist/cli.js demo
 
 The demo feeds scripted events to the same story engine as the server. It runs the default Wayhouse pack with authored plans, in-memory saves and no model calls.
 
+Authoring and audit tools share the same build:
+
+```sh
+node dist/cli.js pack validate ../packs/wayhouse.yaml
+node dist/cli.js pack audit ../packs/wayhouse.yaml [--json] [--kubejs <dir>]
+node dist/cli.js pack build-recipes ../packs/wayhouse.yaml --target datapack --out build/recipes
+node dist/cli.js pack build-recipes ../packs/wayhouse.yaml --target kubejs --out build/kubejs
+node dist/cli.js audit world --db data/wayhouse.sqlite [--json]
+```
+
+`pack audit` checks money loops and price-versus-cost (from pack recipes, parsed KubeJS scripts and `recipes.prices` anchors), dead facts, unused or unknown capability namespaces and prompt-token budgets; add `manifest.audit.ignore` to suppress specific findings. KubeJS 1.21.1 does not support recipe stages, so recipe `stage`/`unlock` are compiled as comments and reported as warnings. Event→fact bindings live under `bounds.events` and fire only for players with an open case.
+
 ## Where to build
 
 | Feature | Start here |
@@ -38,7 +50,8 @@ The demo feeds scripted events to the same story engine as the server. It runs t
 | Memory | [SQLite storage and retrieval](gse/src/memory) |
 | Dialogue and cases | [Story engine](gse/src/engine/story-engine.ts), [dialogue, journal and objective HUD](src/main/java/dev/providence/story/client) and [NPC responses](gse/src/llm) |
 | Legacy council | [Switchyard pack](packs/legacy/switchyard.yaml), [campaign config](packs/legacy/campaigns/last-carriage.yaml) and [council rules](gse/src/campaigns/council.ts) |
-| Optional Cobblemon | [Runtime bridge](src/main/java/dev/providence/story/compat/cobblemon) |
+| Optional mod bridges | [Waystones, Iron's Spells, FE, Mekanism, Ars Nouveau, AE2, KubeJS](src/main/java/dev/providence/story/compat) (guarded: load only when the mod is present; Farmer's Delight cooking is covered by core item/block events) |
+| Authoring and audit | [Recipes compiler and KubeJS parser](gse/src/tools), [audit checks](gse/src/audit) |
 
 Copy the pack YAML for a new setting. Declare NPCs and zones, the leads they offer, the objectives that follow and the events that prove them, plus optional mod requirements. The adapter advertises mod IDs, capabilities and event types. New item checks can use player.item_shown with a namespaced itemId. New gameplay events need a server adapter. The legacy council pack additionally declares four roles, its ballot choices and `council_resolved` as its ending; additive packs do not.
 
