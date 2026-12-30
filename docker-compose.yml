@@ -1,0 +1,43 @@
+services:
+  gse:
+    build:
+      context: ./story/gse
+    image: providence-gse:local
+    container_name: providence-gse
+    init: true
+    restart: unless-stopped
+    ports:
+      # Loopback only: the game connects from the same machine at 127.0.0.1:8787.
+      - "127.0.0.1:${GSE_PORT:-8787}:8787"
+    environment:
+      # Must match config/providence-gse.properties `authToken` in the game instance (or leave both empty).
+      GSE_AUTH_TOKEN: ${GSE_AUTH_TOKEN:-}
+      # Models are off (mock/deterministic) unless you set a provider and key here or in a repo-root .env file.
+      GSE_MACRO_PROVIDER: ${GSE_MACRO_PROVIDER:-mock}
+      GSE_MACRO_MODEL: ${GSE_MACRO_MODEL:-}
+      GSE_MACRO_API_KEY: ${GSE_MACRO_API_KEY:-}
+      GSE_MACRO_BASE_URL: ${GSE_MACRO_BASE_URL:-}
+      GSE_MICRO_PROVIDER: ${GSE_MICRO_PROVIDER:-mock}
+      GSE_MICRO_MODEL: ${GSE_MICRO_MODEL:-}
+      GSE_MICRO_API_KEY: ${GSE_MICRO_API_KEY:-}
+      GSE_MICRO_BASE_URL: ${GSE_MICRO_BASE_URL:-}
+      GSE_DAILY_CALLS: ${GSE_DAILY_CALLS:-100}
+      GSE_DAILY_TOKENS: ${GSE_DAILY_TOKENS:-150000}
+    volumes:
+      # Packs are read straight from the repo (restart the container after editing one).
+      - ./story/packs:/packs:ro
+      # One SQLite DB per world. story/.gitignore ignores story/gse/data/.
+      - ./story/gse/data:/data
+    command:
+      - "--pack"
+      - "/packs/${GSE_PACK:-arkanor}"
+      - "--db"
+      - "/data/${GSE_DB:-arkanor.sqlite}"
+      - "--port"
+      - "8787"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+sandbox
+expeditions
+*.log
+*.sqlite
+*.sqlite-*
+.DS_Store
